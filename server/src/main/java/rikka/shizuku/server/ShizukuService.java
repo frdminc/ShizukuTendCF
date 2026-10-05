@@ -2519,6 +2519,30 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                 true, moe.shizuku.server.IShizukuService.Stub.class, code, Binder.getCallingUid()
             );
         }
+        // An AIDL method declared "= N" is sent as FIRST_CALL_TRANSACTION + N (N + 1), but the switch
+        // in Service.onTransact() matches bare N for some methods, so these two wire codes from a
+        // generated stub would run the wrong method there.
+        if (code == IBinder.FIRST_CALL_TRANSACTION + 2 /* getVersion; the switch answers getUid */
+                && isOriginalApiCaller(Binder.getCallingUid())) {
+            // Limited to apps on the original Shizuku API (requesting PERMISSION_ORIGINAL and no
+            // ShizukuPlus permission); other clients keep the switch's bare-3 getUid.
+            data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR);
+            int version = getVersion();
+            reply.writeNoException();
+            reply.writeInt(version);
+            return true;
+        } else if (code == IBinder.FIRST_CALL_TRANSACTION + 16 /* shouldShowRequestPermissionRationale; the switch runs attachApplication */) {
+            data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR);
+            // Shizuku.attachApplicationV13() in the Shizuku+ API library sends attachApplication
+            // as bare 17 with arguments; only the argument-less call is the rationale query.
+            // Falling through is safe: Service.onTransact() rewinds data before reading it.
+            if (data.dataAvail() == 0) {
+                boolean rationale = shouldShowRequestPermissionRationale();
+                reply.writeNoException();
+                reply.writeInt(rationale ? 1 : 0);
+                return true;
+            }
+        }
         // enforceInterface() only validates the AIDL descriptor token, not caller identity — every
         // branch here additionally needs enforceCallingPermission(), matching every other exposed
         // method in Service.java. Without it, any process with a live IShizukuService binder could
@@ -2784,13 +2808,10 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             // triggers ClassNotFoundException / BadParcelableException inside Bundle.unparcel(), which
             // invalidates the entire bundle — including the moe key — on Android 11 (#446, #389).
             //
-            // Apps that declare moe.shizuku.manager.permission.API_V23 (original Shizuku permission,
-            // not the ShizukuPlus af.shizuku variant) were compiled against the old positional AIDL
-            // transaction codes, which are all +1 relative to ShizukuPlus's explicit codes. Wrap the
-            // service binder in a proxy that applies the -1 offset so calls land on the right methods.
-            IBinder binderForLegacy = isLegacyOriginalShizukuApp(packageName, userId)
-                    ? new LegacyShizukuBinderProxy(binder) : binder;
-            extra.putParcelable("moe.shizuku.privileged.api.intent.extra.BINDER", new moe.shizuku.api.BinderContainer(binderForLegacy));
+            // Apps built against the original Shizuku API get the service binder unchanged: their
+            // generated stub sends FIRST_CALL_TRANSACTION + N like every other client. Wire codes that
+            // Service.onTransact() reads differently are handled in onTransact().
+            extra.putParcelable("moe.shizuku.privileged.api.intent.extra.BINDER", new moe.shizuku.api.BinderContainer(binder));
             extra.putBinder("binder", binder);
 
             Bundle reply = IContentProviderUtils.callCompat(provider, null, name, "sendBinder", null, extra);
@@ -2816,11 +2837,11 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     }
 
     private static boolean isLegacyOriginalShizukuApp(String packageName, int userId) {
-        // Only apply the legacy proxy when the app declares the original Shizuku permission
+        // True only when the app declares the original Shizuku permission
         // (moe.shizuku.manager.permission.API_V23) AND does NOT declare any ShizukuPlus
         // permission. Apps like Installer X Revived declare the original permission for
-        // backward-compat but are compiled against ShizukuPlus explicit AIDL codes; wrapping
-        // them in the -1 offset proxy corrupts their calls (#567).
+        // backward-compat but use the ShizukuPlus client library, whose bare-3 is getUid; they
+        // must not get the original-API getVersion answer in onTransact() (#567).
         try {
             PackageInfo pi = Android17Compat.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS, userId);
             if (pi == null || pi.requestedPermissions == null) return false;
@@ -2833,6 +2854,16 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         } catch (Throwable e) {
             return false;
         }
+    }
+
+    private static boolean isOriginalApiCaller(int uid) {
+        int userId = UserHandleCompat.getUserId(uid);
+        for (String packageName : PackageManagerApis.getPackagesForUidNoThrow(uid)) {
+            if (isLegacyOriginalShizukuApp(packageName, userId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // sendBinderToManager() (above) has always force-stopped + retried once on failure - "for
