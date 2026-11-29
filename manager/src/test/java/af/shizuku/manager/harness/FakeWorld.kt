@@ -23,6 +23,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkInfo
 import android.os.Binder
 import android.os.Looper
+import android.os.UserManager
 import android.provider.Settings
 import androidx.work.Configuration
 import androidx.work.Data
@@ -195,11 +196,17 @@ class FakeWorld(
         ShizukuReceiverStarter.resetForTesting()
         AdbAuthWait.resetForTesting()
         ShizukuStateMachine.resetForTesting()
+        // The problem registry too: an earlier test's crash or stop would take over the Watchdog
+        // notification here.
+        af.shizuku.manager.utils.ShizukuIssues
+            .resetForTesting()
         // The log lives in this test's files dir; a previous test's dir is gone.
         HeadlessLogger.resetForTesting()
         HeadlessLogger.init(app)
 
         shadowOf(app).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        // The user is unlocked (USER_PRESENT's receiver asks UserManager before a start).
+        app.getSystemService(UserManager::class.java)?.let { shadowOf(it).setUserUnlocked(true) }
         // A trusted Wi-Fi is connected and wireless debugging is off.
         shadowOf(cm).clearAllNetworks()
         addWifi(trusted = true)
@@ -597,7 +604,9 @@ class FakeWorld(
     fun awaitStartWork(): WorkInfo.State? {
         settle()
         var last: List<WorkInfo> = emptyList()
-        waitUntil({ "the start work to finish (last seen ${last.map { it.state }})" }) {
+        waitUntil({
+            "the start work to finish (last seen ${last.map { "${it.state} attempt=${it.runAttemptCount} next=${it.nextScheduleTimeMillis - System.currentTimeMillis()}ms" }})"
+        }) {
             last = workManager.getWorkInfosForUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME).get()
             last.all { it.state.isFinished }
         }
