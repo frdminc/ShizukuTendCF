@@ -137,7 +137,27 @@ object FleetProfileApplier {
     ): Result {
         val errors = mutableListOf<String>()
         val prefs = ShizukuSettings.getPreferences()
-        val clearExisting = profile.optJSONObject("_meta")?.optBoolean("clear_existing", false) ?: false
+        val meta = profile.optJSONObject("_meta")
+        if (profile.has("_meta") && meta == null || meta?.has("clear_existing") == true && meta.opt("clear_existing") !is Boolean) {
+            return Result(false, 0, 1, listOf("Invalid metadata"), "Invalid fleet profile")
+        }
+        val clearExisting = meta?.optBoolean("clear_existing", false) ?: false
+
+        if (clearExisting) {
+            for (key in profile.keys()) {
+                if (key.startsWith("_")) continue
+                val value = profile.get(key)
+                val valid = runCatching {
+                    when (key) {
+                        "mode" -> parseLaunchMode(value) in ShizukuSettings.LaunchMethod.UNKNOWN..ShizukuSettings.LaunchMethod.ADB
+                        "tcp_port" -> parseTcpPort(value).isNotEmpty()
+                        "update_mode" -> parseUpdateMode(value) in setOf("off", "stable", "beta", "dev")
+                        else -> key in knownKeys && value is Boolean
+                    }
+                }.getOrDefault(false)
+                if (!valid) return Result(false, 0, 1, listOf("Invalid profile key or value"), "Invalid fleet profile")
+            }
+        }
 
         var applied = 0
         var skipped = 0
@@ -151,7 +171,15 @@ object FleetProfileApplier {
             // update_mode is a profile-level alias for these two stored keys.
             reset.remove(ShizukuSettings.Keys.KEY_AUTO_UPDATE_ENABLED)
             reset.remove(ShizukuSettings.Keys.KEY_UPDATE_CHANNEL)
-            reset.commit()
+            if (!reset.commit()) return Result(false, 0, 0, listOf("Settings write failed"), "Could not reset fleet preferences")
+            // Removing a preference does not change PackageManager component overrides, stop
+            // a service or cancel its alarm. Use the normal setters for omitted runtime controls.
+            try {
+                if (!profile.has("start_on_boot")) ShizukuSettings.setStartOnBoot(context, true) // Manifest default.
+                if (!profile.has("watchdog")) ShizukuSettings.setWatchdog(context, ShizukuSettings.getWatchdog())
+            } catch (e: RuntimeException) {
+                return Result(false, 0, 0, listOf(e.javaClass.simpleName), "Could not reset fleet services")
+            }
         }
         val editor = prefs.edit()
 
@@ -208,20 +236,21 @@ object FleetProfileApplier {
      * The old fork stored a single update_mode int (0 off / 1 stable / 2 beta); this base keeps an
      * enable flag plus a channel ("stable" or "dev"). Accept both spellings.
      */
+    private fun parseUpdateMode(value: Any): String =
+        when (value) {
+            is Int ->
+                when (value) {
+                    0 -> "off"
+                    1 -> "stable"
+                    2 -> "beta"
+                    else -> throw IllegalArgumentException("Unknown update mode: $value")
+                }
+            is String -> value.lowercase()
+            else -> throw IllegalArgumentException("Unsupported type for update_mode: ${value.javaClass.simpleName}")
+        }
+
     private fun applyUpdateMode(value: Any) {
-        val mode =
-            when (value) {
-                is Int ->
-                    when (value) {
-                        0 -> "off"
-                        1 -> "stable"
-                        2 -> "beta"
-                        else -> throw IllegalArgumentException("Unknown update mode: $value")
-                    }
-                is String -> value.lowercase()
-                else -> throw IllegalArgumentException("Unsupported type for update_mode: ${value.javaClass.simpleName}")
-            }
-        when (mode) {
+        when (parseUpdateMode(value)) {
             "off" -> ShizukuSettings.setAutoUpdateEnabled(false)
             "stable" -> {
                 ShizukuSettings.setAutoUpdateEnabled(true)
