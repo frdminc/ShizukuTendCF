@@ -90,14 +90,20 @@ class RootModeConsentTest {
         every { PermissionDefiners.getPermissionInfo(any()) } returns android.content.pm.PermissionInfo().apply {
             packageName = ServerConstants.PLUS_APPLICATION_ID
         }
+        val managerSignature = mockk<android.content.pm.Signature>()
+        every { managerSignature.toByteArray() } returns byteArrayOf(1)
         every { Android17Compat.getPackageInfo(ServerConstants.PLUS_APPLICATION_ID, any(), 0) } returns
             PackageInfo().apply {
                 packageName = ServerConstants.PLUS_APPLICATION_ID
+                signatures = arrayOf(managerSignature)
                 applicationInfo = android.content.pm.ApplicationInfo().apply {
+                    sourceDir = "/data/app/plus/base.apk"
                     uid = MANAGER_UID
                     flags = android.content.pm.ApplicationInfo.FLAG_INSTALLED
                 }
             }
+
+        assertTrue(ManagerFlavours.chooseAtStartUp("/data/app/plus/base.apk"))
 
         configManager = mockk(relaxed = true)
         every { configManager.find(any()) } returns null

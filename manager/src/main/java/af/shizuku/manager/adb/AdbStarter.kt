@@ -9,6 +9,7 @@ import af.shizuku.manager.utils.EnvironmentUtils
 import af.shizuku.manager.utils.HeadlessLogger
 import af.shizuku.manager.utils.ManagerActivityLog
 import af.shizuku.manager.utils.NetworkTrust
+import af.shizuku.manager.utils.SettingsHelper
 import af.shizuku.manager.utils.SettingsPage
 import af.shizuku.manager.utils.ShizukuStateMachine
 import af.shizuku.manager.utils.UserStopFlag
@@ -346,12 +347,15 @@ object AdbStarter {
         port: Int,
     ): Boolean {
         if (port !in 1..65535 || AdbAuthWait.isWaiting()) return true
+        // USB debugging already off: adbd isn't listening, so there's no port to close. Turning it
+        // back on here (the old first step) undid the user switching it off for an app that
+        // refuses to run with it on; the port came from persist.adb.tcp.port, which survives (#656).
+        if (Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 0) return true
         val result =
             runCatching {
-                val cr = context.contentResolver
                 if (context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) {
                     AdbServerPin.putSetting(context, Settings.Global.ADB_ENABLED, 1)
-                    Settings.Global.putLong(cr, "adb_allowed_connection_time", 0L)
+                    SettingsHelper.putGlobalSafely(context, "adb_allowed_connection_time", 0L)
                 }
 
                 if (!EnvironmentUtils.isAdbEnabled()) throw IllegalStateException("ADB is not enabled")
@@ -413,13 +417,17 @@ object AdbStarter {
         // now wait minutes for the authorisation dialog. Close the socket when this scope is
         // cancelled so a cancelled start does not leave a connection (and the AdbAuthWait gate) held.
         val finished = AtomicBoolean(false)
-        var currentClient: AdbClient? = null
+        val currentClient =
+            java.util.concurrent.atomic
+                .AtomicReference<AdbClient?>(null)
         val watcher =
             launch {
                 try {
                     awaitCancellation()
                 } finally {
-                    if (!finished.get()) currentClient?.close()
+                    if (!finished.get()) {
+                        currentClient.get()?.close()
+                    }
                 }
             }
         try {
@@ -430,7 +438,7 @@ object AdbStarter {
                 }
                 for (targetHost in candidateHosts) {
                     val client = newClient(targetHost)
-                    currentClient = client
+                    currentClient.set(client)
                     try {
                         Timber.tag(TAG).d("Connecting to ADB attempt %d/%d (host=%s, port=%d)", attempt, maxAttempts, targetHost, port)
                         client.connect()

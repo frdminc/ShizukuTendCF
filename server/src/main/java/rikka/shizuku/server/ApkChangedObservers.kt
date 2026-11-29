@@ -84,6 +84,7 @@ class ApkChangedObserver(private val path: String) : FileObserver(path, DELETE) 
 
         if (path == "base.apk") {
             stopWatching()
+            observers.remove(this.path, this)
             // Copy under the set's lock, then call outside it: a listener may call start()/stop().
             val snapshot = synchronized(listeners) { ArrayList(listeners) }
             snapshot.forEach { it.onApkChanged() }

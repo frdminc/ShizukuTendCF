@@ -51,7 +51,7 @@
             android:summary="@string/settings_update_app_database_summary"
             android:icon="@drawable/ic_autorenew" />
 
-        <af.shizuku.manager.settings.SegmentedControlPreference
+        <af.shizuku.manager.settings.ConnectedButtonGroupPreference
             android:key="update_channel"
             android:title="@string/settings_update_channel_title"
             android:icon="@drawable/ic_science_24"
@@ -59,20 +59,24 @@
             android:entryValues="@array/update_channel_values"
             android:defaultValue="stable" />
 
-        <af.shizuku.manager.settings.GrayableIconSwitchPreference
-            android:key="auto_update_enabled"
-            android:title="@string/settings_auto_update_title"
-            android:summary="@string/settings_auto_update_summary"
+        <!-- Stands in for auto_update_enabled + auto_install_enabled; not persisted itself. -->
+        <af.shizuku.manager.settings.ConnectedButtonGroupPreference
+            android:key="update_mode"
+            android:title="@string/settings_update_mode_title"
+            android:summary="@string/settings_update_mode_summary"
             android:icon="@drawable/ic_autorenew"
-            android:defaultValue="true" />
+            android:persistent="false"
+            android:entries="@array/update_mode_entries"
+            android:entryValues="@array/update_mode_values" />
 
-        <af.shizuku.manager.settings.GrayableIconSwitchPreference
-            android:key="auto_install_enabled"
-            android:dependency="auto_update_enabled"
-            android:title="@string/settings_auto_install_title"
-            android:summary="@string/settings_auto_install_summary"
-            android:icon="@drawable/ic_install_24"
-            android:defaultValue="false" />
+        <rikka.preference.SimpleMenuPreference
+            android:key="update_check_interval"
+            android:title="@string/settings_update_check_interval_title"
+            android:entries="@array/update_check_interval_entries"
+            android:entryValues="@array/update_check_interval_values"
+            android:defaultValue="0"
+            android:summary="%s"
+            android:icon="@drawable/ic_notifications_24" />
 
     </af.shizuku.manager.settings.CollapsiblePreferenceCategory>
 
@@ -91,6 +95,12 @@
             android:key="help"
             android:title="@string/settings_help"
             android:icon="@drawable/ic_help_outline_24" />
+
+        <af.shizuku.manager.settings.SupportLinkPreference
+            android:key="support_development"
+            android:title="@string/about_support_title"
+            android:summary="@string/about_support_summary_v2"
+            android:icon="@drawable/ic_favorite_24" />
 
         <Preference
             android:key="report_bug"

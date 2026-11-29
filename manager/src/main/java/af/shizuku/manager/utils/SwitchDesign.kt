@@ -27,8 +27,14 @@ object SwitchDesign {
             if (switch.getTag(R.id.tag_switch_default_thumb) == null) {
                 switch.setTag(R.id.tag_switch_default_thumb, switch.thumbDrawable ?: NoDrawable)
             }
-            switch.thumbDrawable = shapeThumb(switch, onKey, offKey)
+            // Rebound list rows call this on every bind: keep the thumb while nothing it's drawn from changed.
+            val key = thumbKey(switch, onKey, offKey)
+            if (switch.getTag(R.id.tag_switch_shape_thumb_key) != key || switch.thumbDrawable !is MorphShapeDrawable) {
+                switch.thumbDrawable = shapeThumb(switch, onKey, offKey)
+                switch.setTag(R.id.tag_switch_shape_thumb_key, key)
+            }
         } else {
+            switch.setTag(R.id.tag_switch_shape_thumb_key, null)
             val defaultThumb = switch.getTag(R.id.tag_switch_default_thumb)
             if (defaultThumb != null && defaultThumb !== NoDrawable) {
                 switch.thumbDrawable = defaultThumb as? Drawable
@@ -38,10 +44,21 @@ object SwitchDesign {
         switch.setThumbIconResource(R.drawable.m3_switch_thumb_icon)
     }
 
+    private fun thumbKey(
+        switch: MaterialSwitch,
+        onKey: String?,
+        offKey: String?,
+    ) = listOf(
+        onKey ?: ShizukuSettings.getIconMorphShape(),
+        offKey ?: ShizukuSettings.getIconMorphOffShape(),
+        ShizukuSettings.getIconMorphMode(),
+        MaterialColors.getColor(switch, com.google.android.material.R.attr.colorOnPrimary),
+    ).joinToString("|")
+
     /**
      * A thumb drawn in the icon shapes: the off shape while off, morphing into the on shape as it
-     * slides (MaterialSwitch tints it and passes the checked state), and smaller while off like the
-     * M3 thumb. The check / close icon still sits on top.
+     * slides (MaterialSwitch tints it and passes the checked state), and full size while off like
+     * the M3 thumb with an icon. The check / close icon still sits on top.
      */
     private fun shapeThumb(
         switch: MaterialSwitch,
@@ -57,8 +74,11 @@ object SwitchDesign {
         ).apply {
             mode = MorphMode.of(ShizukuSettings.getIconMorphMode())
             intrinsicSizePx = (24 * density).toInt()
-            shrinkWhenOff = true
+            // The check / X icon always sits on it, and MaterialSwitch keeps a thumb with an icon
+            // at the full 24dp when off too (state_with_icon); the off shape carries the state.
+            shrinkWhenOff = false
             followsCheckedState = true
+            growWhenPressed = true
         }
     }
 }

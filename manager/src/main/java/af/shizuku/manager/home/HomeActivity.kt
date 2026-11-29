@@ -9,6 +9,7 @@ import af.shizuku.manager.home.compose.HomeScreen
 import af.shizuku.manager.ktx.startWithSceneTransition
 import af.shizuku.manager.ktx.toHtml
 import af.shizuku.manager.management.AppsViewModel
+import af.shizuku.manager.receiver.ShizukuReceiverStarter
 import af.shizuku.manager.settings.SettingsActivity
 import af.shizuku.manager.update.UpdateChecker
 import af.shizuku.manager.update.UpdateDialogHelper
@@ -19,6 +20,7 @@ import af.shizuku.manager.utils.MotionUtils.springTo
 import af.shizuku.manager.utils.SettingsHelper
 import af.shizuku.manager.utils.SettingsPage
 import af.shizuku.manager.utils.ShizukuStateMachine
+import af.shizuku.manager.utils.UserStopFlag
 import af.shizuku.manager.worker.AdbStartWorker
 import android.Manifest
 import android.app.NotificationManager
@@ -150,6 +152,8 @@ open class HomeActivity :
 
     private var wasServerRunningOnStart: Boolean? = null
 
+    private val rejectsManagerCallback: () -> Unit = { if (!isFinishing && !isDestroyed) maybeShowVersionSkewSnackbar() }
+
     private val stateListener: (ShizukuStateMachine.State) -> Unit = { state ->
         val wasRunning = isServerRunning
         isServerRunning = ShizukuStateMachine.isRunning()
@@ -234,10 +238,54 @@ open class HomeActivity :
         )
     }
 
+    /**
+     * Stops the old server, then starts one on the current build as soon as it is gone. The stop
+     * is not the user's, so it clears the stop flag the Watchdog honours, and a start that never
+     * comes (the server ignoring exit()) just leaves the Restart choice to the next launch.
+     */
+    private fun restartStaleServer() {
+        val app = applicationContext
+        lateinit var listener: (ShizukuStateMachine.State) -> Unit
+        listener = { state ->
+            if (state == ShizukuStateMachine.State.STOPPED || state == ShizukuStateMachine.State.CRASHED) {
+                ShizukuStateMachine.removeListener(listener)
+                UserStopFlag.clear()
+                ShizukuReceiverStarter.start(app, true)
+            }
+        }
+        ShizukuStateMachine.addListener(listener)
+        ShizukuReceiverStarter.stop()
+    }
+
     private fun maybeShowVersionSkewSnackbar() {
         if (versionSkewSnackbarShown) return
         if (!ShizukuStateMachine.isServerVersionSkewed()) return
         versionSkewSnackbarShown = true
+        if (ShizukuStateMachine.serverRejectsManager) {
+            // A server that doesn't accept this app as its manager refuses exit() too, so there's
+            // nothing to offer here beyond telling the user where it came from.
+            SnackbarHelper.show(
+                this,
+                findViewById(android.R.id.content) ?: window.decorView,
+                msg = getString(R.string.snackbar_server_foreign),
+                duration = Snackbar.LENGTH_INDEFINITE,
+                actionText = getString(android.R.string.ok),
+                action = {},
+            )
+            return
+        }
+        if (ShizukuSettings.isAutoRestartAfterUpdateEnabled()) {
+            restartStaleServer()
+            SnackbarHelper.show(
+                this,
+                findViewById(android.R.id.content) ?: window.decorView,
+                msg = getString(R.string.snackbar_server_restarting),
+                duration = Snackbar.LENGTH_LONG,
+                actionText = getString(android.R.string.ok),
+                action = {},
+            )
+            return
+        }
         SnackbarHelper.show(
             this,
             findViewById(android.R.id.content) ?: window.decorView,
@@ -302,7 +350,7 @@ open class HomeActivity :
             af.shizuku.core.ui.compose.AppTheme(
                 isExpressiveMotion =
                     af.shizuku.manager.ShizukuSettings
-                        .isExpressiveAnimationsEnabled(),
+                        .isExpressiveMotionScheme(),
                 darkTheme = androidx.compose.foundation.isSystemInDarkTheme(),
                 isBlackNightTheme =
                     af.shizuku.manager.app.ThemeHelper
@@ -577,7 +625,8 @@ open class HomeActivity :
                 if (af.shizuku.manager.ShizukuSettings
                         .isFloatingNavBarEnabled()
                 ) {
-                    (160 * resources.displayMetrics.density).toInt()
+                    af.shizuku.manager.widget.FloatingNavBar
+                        .contentClearancePx(this)
                 } else {
                     (16 * resources.displayMetrics.density).toInt()
                 }
@@ -596,11 +645,31 @@ open class HomeActivity :
             adapter.updateData()
         }
 
-        val cardSpacing = resources.getDimension(R.dimen.card_spacing)
+        val cardSpacing =
+            if (HomeCompact.enabled) {
+                HomeCompact.CARD_SPACING_DP * resources.displayMetrics.density
+            } else {
+                resources.getDimension(R.dimen.card_spacing)
+            }
         val marginHorizontal = resources.getDimension(R.dimen.margin_horizontal)
         val marginVertical = resources.getDimension(R.dimen.margin_vertical)
 
         recyclerView.addItemDecoration(HomeCardSpacingDecoration(cardSpacing, marginHorizontal, marginVertical))
+        if (compactCards) {
+            // Each card is styled once, the first time it's attached (it keeps the style when
+            // recycled).
+            recyclerView.addOnChildAttachStateChangeListener(
+                object : RecyclerView.OnChildAttachStateChangeListener {
+                    override fun onChildViewAttachedToWindow(view: View) {
+                        if (view.getTag(R.id.tag_home_compact) == true) return
+                        view.setTag(R.id.tag_home_compact, true)
+                        HomeCompact.apply(view)
+                    }
+
+                    override fun onChildViewDetachedFromWindow(view: View) {}
+                },
+            )
+        }
 
         // Drag-to-reorder support
 
@@ -628,7 +697,10 @@ open class HomeActivity :
                 // Holding any draggable card picks it up straight away; the holder's own long-click
                 // still enters edit mode, so hold -> edit mode -> drag is a single gesture. The
                 // drag handle path (startDragCallback) keeps working for edit mode's explicit grip.
-                override fun isLongPressDragEnabled() = true
+                override fun isLongPressDragEnabled() = !ShizukuSettings.isHomeLayoutLocked()
+
+                // Set when a card actually changed places during this drag (Quick card moves).
+                private var movedThisDrag = false
 
                 override fun getMovementFlags(
                     rv: RecyclerView,
@@ -642,6 +714,23 @@ open class HomeActivity :
                         makeMovementFlags(0, 0)
                     }
 
+                // chooseDropTarget below has its own hysteresis (the center has to cross), so a
+                // small threshold just makes the first swap come sooner.
+                override fun getMoveThreshold(viewHolder: RecyclerView.ViewHolder): Float = 0.15f
+
+                override fun interpolateOutOfBoundsScroll(
+                    recyclerView: RecyclerView,
+                    viewSize: Int,
+                    viewSizeOutOfBounds: Int,
+                    totalSize: Int,
+                    msSinceStartDirChange: Long,
+                ): Int {
+                    val standard = super.interpolateOutOfBoundsScroll(recyclerView, viewSize, viewSizeOutOfBounds, totalSize, msSinceStartDirChange)
+                    val direction = if (viewSizeOutOfBounds > 0) 1 else -1
+                    val capped = kotlin.math.min(kotlin.math.abs(standard), (20 * resources.displayMetrics.density).toInt())
+                    return capped * direction
+                }
+
                 override fun onMove(
                     rv: RecyclerView,
                     src: RecyclerView.ViewHolder,
@@ -649,6 +738,7 @@ open class HomeActivity :
                 ): Boolean {
                     if (!adapter.isDraggable(target.bindingAdapterPosition)) return false
                     adapter.moveItem(src.bindingAdapterPosition, target.bindingAdapterPosition)
+                    movedThisDrag = true
                     HapticUtils.segmentTick(src.itemView)
                     return true
                 }
@@ -661,9 +751,11 @@ open class HomeActivity :
                 ) = adapter.isDraggable(target.bindingAdapterPosition)
 
                 /**
-                 * Swap only once the held card's center passes the target's center. The default
-                 * swaps on edge overlap, so a tall card over a short one swapped back and forth
-                 * and the cards jumped over each other.
+                 * Only cards ahead of the drag qualify, and only once the held card's center has
+                 * crossed theirs (in the grid: is inside them). Scoring by overlap let the card
+                 * just passed win again straight after a swap, so tall and short cards traded
+                 * places back and forth under a still finger. When a fast drag crosses several,
+                 * the farthest one is taken.
                  */
                 override fun chooseDropTarget(
                     selected: RecyclerView.ViewHolder,
@@ -674,23 +766,28 @@ open class HomeActivity :
                     val view = selected.itemView
                     val centerX = curX + view.width / 2
                     val centerY = curY + view.height / 2
+                    val dx = curX - view.left
+                    val dy = curY - view.top
                     var best: RecyclerView.ViewHolder? = null
-                    var bestDistance = Int.MAX_VALUE
+                    var bestDistance = -1
                     for (target in dropTargets) {
                         val t = target.itemView
                         val tCenterX = (t.left + t.right) / 2
                         val tCenterY = (t.top + t.bottom) / 2
-                        val passed =
-                            when {
-                                t.top > view.top -> centerY > tCenterY
-                                t.top < view.top -> centerY < tCenterY
-                                t.left > view.left -> centerX > tCenterX
-                                t.left < view.left -> centerX < tCenterX
-                                else -> false
+                        val crossed =
+                            if (spanCount > 1) {
+                                centerX in t.left..t.right && centerY in t.top..t.bottom
+                            } else {
+                                (dy > 0 && t.top > view.top && centerY > tCenterY) ||
+                                    (dy < 0 && t.top < view.top && centerY < tCenterY)
                             }
-                        if (!passed) continue
-                        val distance = kotlin.math.abs(centerY - tCenterY) + kotlin.math.abs(centerX - tCenterX)
-                        if (distance < bestDistance) {
+                        // Grid: the target must lie the way the card is going, too.
+                        val ahead =
+                            spanCount <= 1 ||
+                                ((t.left - view.left) * dx >= 0 && (t.top - view.top) * dy >= 0)
+                        if (!crossed || !ahead) continue
+                        val distance = kotlin.math.abs(t.top - view.top) + kotlin.math.abs(t.left - view.left)
+                        if (distance > bestDistance) {
                             bestDistance = distance
                             best = target
                         }
@@ -707,6 +804,8 @@ open class HomeActivity :
                         // Block updateData's notifyDataSetChanged before entering edit mode so the
                         // full rebind doesn't race with the active drag gesture.
                         adapter.isDragging = true
+                        movedThisDrag = false
+                        HomeEditMode.beginHold()
                         HomeEditMode.enter()
                         for (i in 0 until recyclerView.childCount) {
                             val child = recyclerView.getChildAt(i)
@@ -715,9 +814,12 @@ open class HomeActivity :
                                 HomeEditMode.applyOverlayDirect(child)
                             }
                         }
-                        viewHolder?.itemView?.let { HapticUtils.dragStart(it) }
-                        if (ShizukuSettings.isExpressiveAnimationsEnabled()) {
-                            viewHolder?.itemView?.let { card ->
+                        viewHolder?.itemView?.let { card ->
+                            // The press feedback leaves a lifted card's scale to the drag.
+                            card.setTag(R.id.tag_drag_lifted, true)
+                            HapticUtils.dragStart(card)
+                            (card as? com.google.android.material.card.MaterialCardView)?.cardElevation = 6f * resources.displayMetrics.density
+                            if (ShizukuSettings.isExpressiveAnimationsEnabled()) {
                                 morphCardRadius(card, lifted = true)
                                 // A small lift: at 1.06 the held card covered its neighbours' gaps.
                                 card.springTo(SpringAnimation.SCALE_X, 1.03f, MaterialR.attr.motionSpringFastSpatial)
@@ -742,15 +844,27 @@ open class HomeActivity :
                 ) {
                     super.clearView(rv, vh)
                     adapter.isDragging = false
+                    vh.itemView.setTag(R.id.tag_drag_lifted, null)
                     HapticUtils.gestureEnd(vh.itemView)
                     morphCardRadius(vh.itemView, lifted = false)
+                    (vh.itemView as? com.google.android.material.card.MaterialCardView)?.cardElevation = 0f
                     // Settles with the spatial spring's bounce; alpha and elevation never overshoot.
                     vh.itemView.springTo(SpringAnimation.SCALE_X, 1f, MaterialR.attr.motionSpringDefaultSpatial)
                     vh.itemView.springTo(SpringAnimation.SCALE_Y, 1f, MaterialR.attr.motionSpringDefaultSpatial)
                     vh.itemView.springTo(SpringAnimation.ALPHA, 1f, MaterialR.attr.motionSpringDefaultEffects)
                     vh.itemView.springTo(SpringAnimation.TRANSLATION_Z, 0f, MaterialR.attr.motionSpringDefaultEffects)
                     adapter.persistCardOrder()
-                    adapter.updateData()
+                    // Quick card moves: a hold that moved a card is a finished move, not a trip
+                    // into edit mode. A hold without a move still opens edit mode.
+                    if (movedThisDrag && HomeEditMode.enteredByHold && ShizukuSettings.isHomeQuickMoveEnabled()) {
+                        HomeEditMode.exit()
+                    }
+                    movedThisDrag = false
+                    vh.itemView.post {
+                        if (!adapter.isDragging) {
+                            adapter.updateData()
+                        }
+                    }
                 }
             }
         val itemTouchHelper = ItemTouchHelper(dragCallback)
@@ -785,7 +899,8 @@ open class HomeActivity :
                 private var backThresholdReached = false
 
                 override fun handleOnBackProgressed(backEvent: androidx.activity.BackEventCompat) {
-                    val progress = backEvent.progress
+                    // NaN on some OEM builds (SHIZUKUPLUS-B1).
+                    val progress = backEvent.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: return
 
                     if (progress > 0.1f && !backThresholdReached) {
                         backThresholdReached = true
@@ -866,6 +981,7 @@ open class HomeActivity :
         }
 
         ShizukuStateMachine.addListener(stateListener)
+        ShizukuStateMachine.onServerRejectsManager = rejectsManagerCallback
         ShizukuSettings.getPreferences()?.registerOnSharedPreferenceChangeListener(appearanceChangeListener)
 
         // The status card shows the current problem; rebind it when that changes.
@@ -878,6 +994,7 @@ open class HomeActivity :
         }
 
         maybeAskCrashReporting(savedInstanceState)
+        maybeReviewInDevelopmentFeatures(savedInstanceState)
 
         // Handle cold-start launch from the ADB pairing success notification.
         // onNewIntent() is only called when the activity already exists; when the app
@@ -890,17 +1007,28 @@ open class HomeActivity :
 
     private fun handleUpdateIntent(intent: Intent?) {
         val action = intent?.action ?: return
+        if (action == ACTION_SHOW_UPDATE) {
+            // From the background check's notification: check now, past the once-a-day gate.
+            checkForUpdates(force = true)
+            return
+        }
+        if (action != UpdateManager.ACTION_MIGRATE_UPDATE && action != UpdateManager.ACTION_SIGNATURE_MISMATCH) return
         val filePath = intent.getStringExtra(UpdateManager.EXTRA_UPDATE_FILE_PATH) ?: return
         val file = java.io.File(filePath)
         if (!file.exists()) return
 
-        when (action) {
-            UpdateManager.ACTION_MIGRATE_UPDATE -> {
-                UpdateDialogHelper.showSignatureMismatchMigrateDialog(this, file)
+        // This activity is exported: act only on the APK this app downloaded and notified about,
+        // never on a path another app put in the intent.
+        lifecycleScope.launch {
+            val hash = withContext(Dispatchers.IO) { UpdateManager.pendingUpdateHash(this@HomeActivity, file) }
+            if (hash == null) {
+                Timber.w("Ignoring update intent for an APK this app didn't download")
+                return@launch
             }
-            UpdateManager.ACTION_SIGNATURE_MISMATCH -> {
-                UpdateDialogHelper.showSignatureMismatchManualDialog(this)
-            }
+            if (isFinishing || isDestroyed) return@launch
+            // Older notifications can still carry ACTION_MIGRATE_UPDATE. This fork requires
+            // manual reinstallation for every signer mismatch.
+            UpdateDialogHelper.showSignatureMismatchManualDialog(this@HomeActivity)
         }
     }
 
@@ -927,6 +1055,65 @@ open class HomeActivity :
             .show()
     }
 
+    /**
+     * Once after the update that turned the in-development Plus APIs off by default: lets anyone
+     * who had them on keep them, and points them at GitHub to tell us what they use them for.
+     */
+    private fun maybeReviewInDevelopmentFeatures(savedInstanceState: Bundle?) {
+        if (savedInstanceState != null) return
+        val wasOn = ShizukuSettings.IN_DEVELOPMENT_PLUS_KEYS.filter { it in ShizukuSettings.getInDevelopmentFeaturesToReview() }
+        if (wasOn.isEmpty()) return
+        val titles =
+            mapOf(
+                ShizukuSettings.Keys.KEY_WINDOW_MANAGER_PLUS_ENABLED to R.string.settings_window_manager_plus,
+                ShizukuSettings.Keys.KEY_OVERLAY_MANAGER_PLUS_ENABLED to R.string.settings_overlay_manager_plus,
+                ShizukuSettings.Keys.KEY_AI_CORE_PLUS_ENABLED to R.string.settings_ai_bridge_title,
+                ShizukuSettings.Keys.KEY_AVF_MANAGER_ENABLED to R.string.settings_avf_manager_title,
+                ShizukuSettings.Keys.KEY_CONTINUITY_BRIDGE_ENABLED to R.string.settings_continuity_bridge_title,
+            )
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        val boxes =
+            wasOn.map { key ->
+                com.google.android.material.checkbox
+                    .MaterialCheckBox(this)
+                    .apply { setText(titles.getValue(key)) }
+            }
+        val content =
+            android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(pad, pad / 2, pad, 0)
+                addView(
+                    android.widget.TextView(this@HomeActivity).apply {
+                        setText(R.string.in_dev_review_message)
+                        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                        setPadding(0, 0, 0, pad / 2)
+                    },
+                )
+                boxes.forEach(::addView)
+            }
+
+        fun kept() = wasOn.filterIndexed { i, _ -> boxes[i].isChecked }.toSet()
+        com.google.android.material.dialog
+            .MaterialAlertDialogBuilder(this)
+            .setIcon(R.drawable.ic_science_24)
+            .setTitle(R.string.in_dev_review_title)
+            .setView(android.widget.ScrollView(this).apply { addView(content) })
+            .setPositiveButton(R.string.in_dev_review_save) { _, _ -> ShizukuSettings.finishInDevelopmentFeaturesReview(kept()) }
+            .setNeutralButton(R.string.in_dev_review_share) { _, _ ->
+                ShizukuSettings.finishInDevelopmentFeaturesReview(kept())
+                val title = android.net.Uri.encode(getString(R.string.in_dev_review_issue_title))
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/thejaustin/ShizukuPlus/issues/new?template=feature_request.yml&title=$title"),
+                        ),
+                    )
+                }
+            }.setCancelable(false)
+            .show()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val showDialog = intent.getBooleanExtra(HomeActivity.EXTRA_SHOW_PAIRING_DIALOG, false)
@@ -945,8 +1132,15 @@ open class HomeActivity :
         StartWirelessAdbViewHolder.start(this, lifecycleScope, discoveredPort)
     }
 
+    /** Compact Home cards as this screen was built; cards are styled once, when created. */
+    private val compactCards = HomeCompact.enabled
+
     override fun onResume() {
         super.onResume()
+        if (HomeCompact.enabled != compactCards) {
+            recreate()
+            return
+        }
         // Sync one-handed mode, server running state, and OneUI theme compose state in case it changed while in settings.
         isOneHanded = ShizukuSettings.isOneHandedModeEnabled()
         isOneUi = ShizukuSettings.isOneUiThemeEnabled()
@@ -1014,6 +1208,7 @@ open class HomeActivity :
         HomeEditMode.removeCardCallback = null
         HomeEditMode.moveCardCallback = null
         ShizukuStateMachine.removeListener(stateListener)
+        if (ShizukuStateMachine.onServerRejectsManager === rejectsManagerCallback) ShizukuStateMachine.onServerRejectsManager = null
         ShizukuSettings.getPreferences()?.unregisterOnSharedPreferenceChangeListener(appearanceChangeListener)
         activeUpdateManager?.cancel()
         activeUpdateManager = null
@@ -1023,8 +1218,8 @@ open class HomeActivity :
     /**
      * Check for updates on app startup and show popup dialog
      */
-    private fun checkForUpdates() {
-        if (!ShizukuSettings.isAutoUpdateEnabled()) {
+    private fun checkForUpdates(force: Boolean = false) {
+        if (!force && !ShizukuSettings.isAutoUpdateEnabled()) {
             return
         }
 
@@ -1033,7 +1228,7 @@ open class HomeActivity :
         val now = System.currentTimeMillis()
         val oneDayInMillis = 24 * 60 * 60 * 1000L
 
-        if (now - lastCheckTime < oneDayInMillis) {
+        if (!force && now - lastCheckTime < oneDayInMillis) {
             return
         }
 
@@ -1084,7 +1279,10 @@ open class HomeActivity :
         val notesBody =
             updateInfo.releaseNotes
                 .substringBefore("## 📦 Recent Releases")
-                .trim()
+                .let {
+                    af.shizuku.manager.home.changelog.ChangelogParser
+                        .plainify(it)
+                }.trim()
                 .ifEmpty { getString(R.string.update_no_release_notes) }
         val releaseNotesView = dialogView.findViewById<TextView>(R.id.update_release_notes)
         Markwon.create(this).setMarkdown(releaseNotesView, notesBody)
@@ -1145,6 +1343,7 @@ open class HomeActivity :
 
     companion object {
         const val EXTRA_SHOW_PAIRING_DIALOG = "show_pairing_dialog"
+        const val ACTION_SHOW_UPDATE = "af.shizuku.manager.action.SHOW_UPDATE"
         const val EXTRA_START_SERVICE_VIA_WADB = "start_service_via_wadb"
     }
 }

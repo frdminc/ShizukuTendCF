@@ -7,6 +7,7 @@ import af.shizuku.manager.ShizukuSettings.Keys.*
 import af.shizuku.manager.app.ThemeHelper
 import af.shizuku.manager.ktx.toHtml
 import af.shizuku.manager.utils.CustomTabsHelper
+import af.shizuku.manager.utils.TranslationCoverage
 import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
@@ -16,6 +17,7 @@ import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import rikka.core.util.ResourceUtils
 import rikka.material.app.LocaleDelegate
 import java.util.Locale
@@ -54,18 +56,18 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
 
     override fun getTitle(): CharSequence? = getString(R.string.settings_category_appearance)
 
-    private lateinit var nightModePreference: IntegerSegmentedControlPreference
-    private lateinit var darkStylePreference: SegmentedControlPreference
+    private lateinit var nightModePreference: IntegerConnectedButtonGroupPreference
+    private lateinit var darkStylePreference: ConnectedButtonGroupPreference
     private lateinit var useSystemColorPreference: TwoStatePreference
     private lateinit var customAccentPreference: Preference
     private lateinit var languagePreference: ListPreference
     private lateinit var translationPreference: Preference
     private lateinit var expressiveShapesPreference: TwoStatePreference
-    private var expressiveAnimationsPreference: TwoStatePreference? = null
-    private lateinit var iconStylePreference: SegmentedControlPreference
-    private lateinit var iconColorModePreference: SegmentedControlPreference
+    private lateinit var iconStylePreference: ConnectedButtonGroupPreference
+    private lateinit var iconColorModePreference: ConnectedButtonGroupPreference
     private lateinit var shapeStylePreference: Preference
-    private var animationIntensityPreference: SliderPreference? = null
+    private var animationIntensityPreference: ConnectedButtonGroupPreference? = null
+    private var animationsModePreference: ConnectedButtonGroupPreference? = null
     private var edgeToEdgePreference: TwoStatePreference? = null
     private var blurUiPreference: TwoStatePreference? = null
     private lateinit var oneUiThemePreference: TwoStatePreference
@@ -76,6 +78,21 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
     ) {
         setPreferencesFromResource(R.xml.settings_personalization, rootKey)
         val context = requireContext()
+
+        // One control over the two Apps list switches (hints only show with descriptions).
+        findPreference<ConnectedButtonGroupPreference>("app_details_mode")?.apply {
+            value =
+                when {
+                    !ShizukuSettings.isShowAppDescriptionsEnabled() -> "off"
+                    ShizukuSettings.isShowPlusFeatureHintsEnabled() -> "hints"
+                    else -> "on"
+                }
+            setOnPreferenceChangeListener { _, newValue ->
+                ShizukuSettings.setShowAppDescriptionsEnabled(newValue != "off")
+                ShizukuSettings.setShowPlusFeatureHintsEnabled(newValue == "hints")
+                true
+            }
+        }
 
         // 1. Theme and Color Controls
         nightModePreference = requireNotNull(findPreference(KEY_NIGHT_MODE))
@@ -167,7 +184,6 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
 
         // 2. M3 Expressive Controls
         expressiveShapesPreference = requireNotNull(findPreference(KEY_EXPRESSIVE_SHAPES))
-        expressiveAnimationsPreference = findPreference(KEY_EXPRESSIVE_ANIMATIONS)
         iconStylePreference = requireNotNull(findPreference(KEY_ICON_STYLE))
         iconColorModePreference = requireNotNull(findPreference(KEY_ICON_COLOR_MODE))
         shapeStylePreference = requireNotNull(findPreference(KEY_SHAPE_STYLE))
@@ -177,9 +193,6 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
         // color-mode row appears/disappears without requiring a fragment recreate.
         setChildAvailable(iconColorModePreference, iconStylePreference.value == "twotone")
         setChildAvailable(shapeStylePreference, expressiveShapesPreference.isChecked)
-        animationIntensityPreference?.let { animInt ->
-            setChildAvailable(animInt, expressiveAnimationsPreference?.isChecked ?: ShizukuSettings.isExpressiveAnimationsEnabled())
-        }
 
         // M3E morph shapes: only meaningful with expressive shapes on. The toggle morph works with
         // a picked shape or any rounded Shape style; Zen's leaf and Cut's octagon don't morph.
@@ -258,7 +271,7 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
 
         // One corner control (Sharp ... Maximum): Sharp swaps every shape token, which only a
         // recreate re-applies; post so the new value is saved first.
-        val cornerPref = findPreference<androidx.preference.ListPreference>("corner_rounding_override")
+        val cornerPref = findPreference<SliderPreference>("corner_rounding_override")
         val homeCornerPref = findPreference<androidx.preference.TwoStatePreference>("apply_corner_rounding_to_home")
 
         fun syncCornerAvailability(value: String?) {
@@ -282,24 +295,102 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
             true
         }
 
-        findPreference<Preference>("expanded_headers_enabled")?.setOnPreferenceChangeListener { _, _ ->
-            view?.post { applyTheme(requiresRecreate = false) }
+        // Bold type and header size are read when the views are built: recreate once saved.
+        listOf(KEY_BOLD_TYPOGRAPHY, KEY_EXPANDED_HEADERS).forEach { key ->
+            findPreference<Preference>(key)?.setOnPreferenceChangeListener { _, _ ->
+                applyTheme(requiresRecreate = true)
+                true
+            }
+        }
+
+        // Off / Follow system / Custom stands in for the "Expressive animations" and "Follow system
+        // animations" switches; writes the same two keys.
+        animationsModePreference =
+            findPreference<ConnectedButtonGroupPreference>("animations_mode")?.apply {
+                value =
+                    when {
+                        !ShizukuSettings.isExpressiveAnimationsEnabled() -> "off"
+                        ShizukuSettings.isFollowSystemAnimations() -> "system"
+                        else -> "custom"
+                    }
+                setOnPreferenceChangeListener { _, newValue ->
+                    val mode = newValue as? String ?: return@setOnPreferenceChangeListener false
+                    ShizukuSettings
+                        .getPreferences()
+                        .edit()
+                        .putBoolean(KEY_EXPRESSIVE_ANIMATIONS, mode != "off")
+                        .putBoolean(KEY_FOLLOW_SYSTEM_ANIMATIONS, mode == "system")
+                        .apply()
+                    syncIntensityAvailability(mode)
+                    applyTheme(requiresRecreate = false)
+                    true
+                }
+            }
+
+        // Stored as a String "0".."3" (older versions may have stored an Integer, which
+        // getAnimationIntensity() still reads), so the row isn't persisted itself.
+        animationIntensityPreference?.apply {
+            value = ShizukuSettings.getAnimationIntensity().coerceIn(0, 3).toString()
+            setOnPreferenceChangeListener { _, newValue ->
+                val intensity = newValue as? String ?: return@setOnPreferenceChangeListener false
+                ShizukuSettings
+                    .getPreferences()
+                    .edit()
+                    .putString(KEY_ANIMATION_INTENSITY, intensity)
+                    .apply()
+                applyTheme(requiresRecreate = false)
+                true
+            }
+        }
+        // View indicators take their style from the theme overlay, so rebuild the screens.
+        findPreference<Preference>(ShizukuSettings.Keys.KEY_WAVY_PROGRESS)?.setOnPreferenceChangeListener { _, _ ->
+            applyTheme(requiresRecreate = true)
             true
         }
 
-        expressiveAnimationsPreference?.setOnPreferenceChangeListener { _, _ ->
-            // isChecked updates after this returns; re-sync once it has.
-            view?.post { syncIntensityAvailability() }
+        // Springy vs Standard scheme: Compose screens pick it up live via onThemeChanged; View
+        // components read it when the next screen is created.
+        findPreference<Preference>(ShizukuSettings.Keys.KEY_EXPRESSIVE_MOTION_SCHEME)?.setOnPreferenceChangeListener { _, _ ->
+            applyTheme(requiresRecreate = false)
             true
         }
+        syncIntensityAvailability()
 
-        animationIntensityPreference?.setOnPreferenceChangeListener { _, _ ->
-            true
+        // Off / Theme / Status color stands in for the status card outline switch + its style.
+        findPreference<ConnectedButtonGroupPreference>("status_outline_mode")?.apply {
+            // Each option wears the outline it would give the status card now; picking one runs
+            // through its running and stopped colours, then settles on the current state.
+            optionColors = { mode ->
+                if (mode == "off") {
+                    null
+                } else {
+                    val ctx = requireContext()
+
+                    fun c(running: Boolean) =
+                        androidx.compose.ui.graphics.Color(
+                            af.shizuku.manager.home.StatusOutlineColors
+                                .color(ctx, running, mode),
+                        )
+                    val running =
+                        af.shizuku.manager.utils.ShizukuStateMachine
+                            .isRunning()
+                    OptionColors(current = c(running), showcase = listOf(c(true), c(false)))
+                }
+            }
+            value = if (ShizukuSettings.isShowStatusCardOutlineEnabled()) ShizukuSettings.getStatusCardOutlineStyle() else "off"
+            setOnPreferenceChangeListener { _, newValue ->
+                val mode = newValue as? String ?: return@setOnPreferenceChangeListener false
+                val edit = ShizukuSettings.getPreferences().edit().putBoolean(KEY_SHOW_STATUS_CARD_OUTLINE, mode != "off")
+                if (mode != "off") edit.putString(KEY_STATUS_CARD_OUTLINE_STYLE, mode)
+                edit.apply()
+                applyTheme(requiresRecreate = false)
+                true
+            }
         }
 
         // Off / Follow system / Always on replaces "Haptic feedback" + its dependent
         // "Follow system haptics" switch; writes the same two keys.
-        findPreference<SegmentedControlPreference>("haptics_mode")?.apply {
+        findPreference<ConnectedButtonGroupPreference>("haptics_mode")?.apply {
             val prefs = ShizukuSettings.getPreferences()
             value =
                 when {
@@ -318,13 +409,6 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
             }
         }
 
-        // Intensity is ignored while following the system animation speed - hide it then.
-        syncIntensityAvailability()
-        findPreference<TwoStatePreference>("follow_system_animations")?.setOnPreferenceChangeListener { _, _ ->
-            view?.post { syncIntensityAvailability() }
-            true
-        }
-
         // One UI and one-handed mode always use expanded headers, so the switch does nothing there.
         findPreference<Preference>("expanded_headers_enabled")?.let {
             setChildAvailable(it, !ShizukuSettings.isOneUiThemeEnabled() && !ShizukuSettings.isOneHandedModeEnabled())
@@ -341,9 +425,39 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
             true
         }
 
-        // Experimental (Developer options): hide the whole App icon & name section unless enabled.
+        // Experimental features: hide the whole App icon & name section unless enabled there.
         findPreference<Preference>("category_app_identity")?.isVisible =
             ShizukuSettings.isExperimentalAppIdentityEnabled()
+
+        // The manifest's namespace (af.shizuku.manager) differs from the per-flavor applicationId
+        // (context.packageName), so ".LauncherAlias" must resolve against the namespace, not the
+        // package name, or ComponentName construction throws "Component class ... does not exist"
+        // (SHIZUKUPLUS-7R).
+        findPreference<TwoStatePreference>("hide_launcher_icon")?.apply {
+            isChecked = ShizukuSettings.isHideLauncherIconEnabled()
+            setOnPreferenceChangeListener { pref, newValue ->
+                val enable = newValue as? Boolean ?: return@setOnPreferenceChangeListener false
+                if (enable) {
+                    MaterialAlertDialogBuilder(context)
+                        .setTitle(R.string.stealth_mode_enable_title)
+                        .setMessage(getString(R.string.stealth_mode_enable_message, context.packageName))
+                        .setPositiveButton(R.string.stealth_mode_enable_button) { _, _ ->
+                            ShizukuSettings.setHideLauncherIconEnabled(true)
+                            af.shizuku.manager.utils.AppAliasManager
+                                .applyAlias(context, "")
+                            (pref as? TwoStatePreference)?.isChecked = true
+                        }.setNegativeButton(android.R.string.cancel) { _, _ ->
+                            (pref as? TwoStatePreference)?.isChecked = false
+                        }.show()
+                    false
+                } else {
+                    ShizukuSettings.setHideLauncherIconEnabled(false)
+                    af.shizuku.manager.utils.AppAliasManager
+                        .applyAlias(context, ShizukuSettings.getAppIconAlias())
+                    true
+                }
+            }
+        }
 
         findPreference<EditTextPreference>("custom_app_name")?.apply {
             // Don't seed `text`: EditTextPreference.setText() persists, which would save this
@@ -381,11 +495,6 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
             true
         }
 
-        // The Home activity log card needs logging on (Advanced > Diagnostics > Enable activity log):
-        // a cross-screen dependency, so grey it out here instead of android:dependency.
-        findPreference<Preference>(ShizukuSettings.Keys.KEY_SHOW_ACTIVITY_LOG_HOME)?.isEnabled =
-            ShizukuSettings.isActivityLogEnabled()
-
         findPreference<TwoStatePreference>(KEY_COMPANION_MODE)?.apply {
             isChecked = ShizukuSettings.isCompanionModeEnabled()
             setOnPreferenceChangeListener { _, newValue ->
@@ -419,6 +528,24 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
             }
         }
 
+        findPreference<TwoStatePreference>(ShizukuSettings.Keys.KEY_EXPRESSIVE_DIALOGS)?.let { pref ->
+            pref.isChecked = ShizukuSettings.isExpressiveDialogsEnabled()
+            // Dialog styles resolve from the activity theme, so the overlay needs a recreate.
+            pref.setOnPreferenceChangeListener { _, _ ->
+                view?.post { applyTheme(requiresRecreate = true) }
+                true
+            }
+        }
+        findPreference<Preference>("expressive_dialogs_preview")?.setOnPreferenceClickListener {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.settings_expressive_dialogs_preview_title)
+                .setMessage(R.string.settings_expressive_dialogs_preview_message)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            true
+        }
+
         oneUiThemePreference = requireNotNull(findPreference(KEY_ONEUI_THEME))
         oneUiThemePreference.isChecked = ShizukuSettings.isOneUiThemeEnabled()
         oneUiThemePreference.setOnPreferenceChangeListener { _, newValue ->
@@ -445,21 +572,10 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
             true
         }
 
-        findPreference<androidx.preference.MultiSelectListPreference>(af.shizuku.manager.widget.FloatingNavBar.KEY_TABS)?.apply {
-            fun describe(values: Set<String>) {
-                val names =
-                    entryValues
-                        .zip(entries)
-                        .filter { (v, _) -> v.toString() in values }
-                        .joinToString(", ") { it.second }
-                summary = getString(R.string.settings_floating_nav_tabs_summary, names)
-            }
-            describe(values)
-            setOnPreferenceChangeListener { _, v ->
-                @Suppress("UNCHECKED_CAST")
-                val tabs = v as Set<String>
-                if (tabs.isEmpty()) return@setOnPreferenceChangeListener false
-                describe(tabs)
+        findPreference<androidx.preference.Preference>(af.shizuku.manager.widget.FloatingNavBar.KEY_TABS)?.apply {
+            updateNavTabsSummary()
+            setOnPreferenceClickListener {
+                NavCustomizerSheet.show(parentFragmentManager)
                 true
             }
         }
@@ -506,7 +622,19 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
         setupLocalePreference(languagePreference)
 
         translationPreference.apply {
-            setCustomSummary(context.getString(R.string.settings_translation_summary, context.getString(R.string.app_name)))
+            val cov = TranslationCoverage.of(ShizukuSettings.getLocale())?.takeIf { it[0] < 100 }
+            setCustomSummary(
+                if (cov != null) {
+                    context.getString(
+                        R.string.settings_translation_summary_partial,
+                        ShizukuSettings.getLocale().getDisplayName(ShizukuSettings.getLocale()),
+                        cov[0],
+                        cov[1],
+                    )
+                } else {
+                    context.getString(R.string.settings_translation_summary, context.getString(R.string.app_name))
+                },
+            )
             widgetLayoutResource = R.layout.preference_widget_open_in_new
             setOnPreferenceClickListener {
                 CustomTabsHelper.launchUrlOrCopy(context, context.getString(R.string.translation_url))
@@ -516,13 +644,8 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
     }
 
     /** Intensity needs animations on and isn't used while following the system speed. */
-    private fun syncIntensityAvailability() {
-        val animationsOn = expressiveAnimationsPreference?.isChecked ?: ShizukuSettings.isExpressiveAnimationsEnabled()
-        val followSystem = findPreference<TwoStatePreference>("follow_system_animations")
-        animationIntensityPreference?.let {
-            setChildAvailable(it, animationsOn && followSystem?.isChecked != true)
-        }
-        followSystem?.let { setChildAvailable(it, animationsOn) }
+    private fun syncIntensityAvailability(mode: String? = animationsModePreference?.value) {
+        animationIntensityPreference?.let { setChildAvailable(it, mode == "custom") }
     }
 
     private fun currentDarkStyle(): String =
@@ -531,6 +654,36 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
             ThemeHelper.isBlackNightTheme(requireContext()) -> DARK_STYLE_BLACK
             else -> DARK_STYLE_STANDARD
         }
+
+    /** Groups that only matter while their switch is on: hidden, not just greyed, to keep the page short. */
+    private val groupVisibilityListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "floating_nav_enabled" || key == ShizukuSettings.Keys.KEY_SWIPE_GESTURES_ENABLED) syncGroupVisibility()
+        }
+
+    private fun syncGroupVisibility() {
+        val navOn =
+            af.shizuku.manager.widget.FloatingNavBar
+                .isEnabled()
+        for (key in listOf("floating_nav_style", "floating_nav_tabs", "floating_nav_label_mode", "floating_nav_autohide")) {
+            findPreference<Preference>(key)?.setAvailable(navOn)
+        }
+        val swipeOn = ShizukuSettings.isSwipeGesturesEnabled()
+        for (key in listOf("swipe_preview", "swipe_right_row", "swipe_left_row")) {
+            findPreference<Preference>(key)?.setAvailable(swipeOn)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        syncGroupVisibility()
+        runCatching { ShizukuSettings.getPreferences().registerOnSharedPreferenceChangeListener(groupVisibilityListener) }
+    }
+
+    override fun onStop() {
+        runCatching { ShizukuSettings.getPreferences().unregisterOnSharedPreferenceChangeListener(groupVisibilityListener) }
+        super.onStop()
+    }
 
     private fun syncDependentVisibility() {
         val nightOn = ShizukuSettings.getNightMode() != AppCompatDelegate.MODE_NIGHT_NO
@@ -594,9 +747,15 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
                 }
             val localizedLocaleName = rawLocalizedLocaleName.replaceFirstChar { if (it.isLowerCase()) it.uppercase(currentLocale) else it.toString() }
 
+            val coverage =
+                TranslationCoverage
+                    .of(locale)
+                    ?.takeIf { it[0] < 100 }
+                    ?.let { getString(R.string.translation_coverage_line, it[0], it[1]) }
+            val coverageHtml = coverage?.let { "<br><small>$it</small>" }.orEmpty()
             localizedLocales.add(
                 if (index != currentLocaleIndex) {
-                    "$localeName<br><small>$localizedLocaleName</small>".toHtml()
+                    "$localeName<br><small>$localizedLocaleName</small>$coverageHtml".toHtml()
                 } else {
                     localizedLocaleName
                 },
@@ -643,6 +802,21 @@ class PersonalizationSettingsFragment : BaseSettingsFragment() {
                 resources.getStringArray(R.array.custom_accents).getOrNull(values.indexOf(currentValue))
                     ?: getString(R.string.settings_accent_default_applied)
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateNavTabsSummary()
+    }
+
+    private fun updateNavTabsSummary() {
+        findPreference<androidx.preference.Preference>(af.shizuku.manager.widget.FloatingNavBar.KEY_TABS)?.let { pref ->
+            val context = context ?: return
+            val names =
+                af.shizuku.manager.widget.FloatingNavBar
+                    .getActiveTabOrderNames(context)
+            pref.summary = getString(R.string.settings_floating_nav_tabs_summary, names.joinToString(" • "))
         }
     }
 }

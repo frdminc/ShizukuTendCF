@@ -10,6 +10,7 @@ import af.shizuku.manager.utils.BackgroundNudge
 import af.shizuku.manager.utils.DeviceOptimizer
 import af.shizuku.manager.utils.LiveActivityNotificationManager
 import af.shizuku.manager.utils.ManagerActivityLog
+import af.shizuku.manager.utils.SettingsHelper
 import af.shizuku.manager.utils.ShizukuIssues
 import af.shizuku.manager.utils.ShizukuStateMachine
 import af.shizuku.manager.utils.StockShizukuCompat
@@ -246,10 +247,7 @@ class WatchdogService : Service() {
                             // start() below will do nothing: do not announce a restart that is
                             // not going to happen. The "not answered" notice, with "Attempt
                             // now", is what the user sees instead.
-                            val withheld =
-                                ShizukuSettings.getLastLaunchMode() == ShizukuSettings.LaunchMethod.ADB &&
-                                    AdbAuthWait.isUnanswered()
-                            if (withheld) {
+                            if (awaitingExplicitAdbStart()) {
                                 ManagerActivityLog.log(
                                     applicationContext,
                                     "Watchdog: crash #$consecutiveCrashes, restart withheld until an explicit start (authorisation dialog unanswered)",
@@ -259,30 +257,10 @@ class WatchdogService : Service() {
                                     reportCrash(stopped = false)
                                 }
                                 ManagerActivityLog.log(applicationContext, "Watchdog: restarting after crash #$consecutiveCrashes")
-                                if (wasFirstRestart) {
-                                    pendingRecoveryJob?.cancel()
-                                    pendingRecoveryJob =
-                                        scope.launch {
-                                            val cameBack =
-                                                withTimeoutOrNull(RECOVERY_WAIT_MS) {
-                                                    if (ShizukuStateMachine.get() == ShizukuStateMachine.State.RUNNING) {
-                                                        true
-                                                    } else {
-                                                        ShizukuStateMachine.asFlow().first { it == ShizukuStateMachine.State.RUNNING }
-                                                        true
-                                                    }
-                                                } ?: false
-                                            if (cameBack) {
-                                                // Auto-run snippets run from the RUNNING transition.
-                                                ManagerActivityLog.log(applicationContext, "Watchdog: the server came back after restart #1")
-                                            } else {
-                                                reportCrash(stopped = true)
-                                            }
-                                        }
-                                }
+                                ShizukuReceiverStarter.start(applicationContext)
+                                verifyRestart(consecutiveCrashes)
+                                Timber.tag(TAG).d("Watchdog: restart #$consecutiveCrashes (cooldown was ${cooldown}ms)")
                             }
-                            ShizukuReceiverStarter.start(applicationContext)
-                            Timber.tag(TAG).d("Watchdog: restart #$consecutiveCrashes (cooldown was ${cooldown}ms)")
                         } else {
                             Timber.tag(TAG).d("Watchdog: restart suppressed (cooldown active, ${now - lastRestartMs}ms / ${cooldown}ms)")
                             // Held back, not given up: say it's stopped meanwhile and try again once
@@ -292,12 +270,14 @@ class WatchdogService : Service() {
                             delay(cooldown - (now - lastRestartMs))
                             if (ShizukuStateMachine.update() != ShizukuStateMachine.State.RUNNING &&
                                 !UserStopFlag.isSet() &&
-                                ShizukuSettings.isWatchdogAutoRestartEnabled()
+                                ShizukuSettings.isWatchdogAutoRestartEnabled() &&
+                                !awaitingExplicitAdbStart()
                             ) {
                                 lastRestartMs = System.currentTimeMillis()
                                 consecutiveCrashes++
                                 ManagerActivityLog.log(applicationContext, "Watchdog: restarting after crash #$consecutiveCrashes (cooldown passed)")
                                 ShizukuReceiverStarter.start(applicationContext)
+                                verifyRestart(consecutiveCrashes)
                             }
                         }
                     } else if (state == ShizukuStateMachine.State.RUNNING) {
@@ -375,12 +355,66 @@ class WatchdogService : Service() {
 
     private fun buildNotification(): Notification = buildNotification(this, currentLiveStatus)
 
+    // Every restart is checked, not only the first. A start can report success and leave no
+    // server behind; the state machine then stays CRASHED with no new transition, so nothing
+    // else would ever act on it. One retry covers a server that dies on arrival. A new crash
+    // cancels this job (the next round checks its own restart) and RUNNING ends it.
+    private fun awaitingExplicitAdbStart(): Boolean = ShizukuSettings.getLastLaunchMode() == ShizukuSettings.LaunchMethod.ADB && AdbAuthWait.isUnanswered()
+
+    private fun verifyRestart(restartNo: Int) {
+        pendingRecoveryJob?.cancel()
+        pendingRecoveryJob =
+            scope.launch {
+                for (attempt in 0..1) {
+                    val cameBack =
+                        withTimeoutOrNull(RECOVERY_WAIT_MS) {
+                            if (ShizukuStateMachine.get() != ShizukuStateMachine.State.RUNNING) {
+                                ShizukuStateMachine.asFlow().first { it == ShizukuStateMachine.State.RUNNING }
+                            }
+                            true
+                        } ?: false
+                    // The state can miss a server that did come back; ask it before deciding, or
+                    // the retry below would start a second server next to it.
+                    if (cameBack || ShizukuStateMachine.update() == ShizukuStateMachine.State.RUNNING) {
+                        // Auto-run snippets run from the RUNNING transition.
+                        val how = if (attempt == 0) "restart" else "a second try at restart"
+                        ManagerActivityLog.log(applicationContext, "Watchdog: the server came back after $how #$restartNo")
+                        return@launch
+                    }
+                    // The user stopped it meanwhile: that's not an outage to report.
+                    if (af.shizuku.manager.utils.UserStopFlag
+                            .isSet()
+                    ) {
+                        return@launch
+                    }
+                    if (awaitingExplicitAdbStart()) return@launch
+                    if (attempt == 1 || !ShizukuSettings.isWatchdogAutoRestartEnabled()) break
+                    ManagerActivityLog.log(applicationContext, "Watchdog: restart #$restartNo never came back, trying once more")
+                    lastRestartMs = System.currentTimeMillis()
+                    ShizukuReceiverStarter.start(applicationContext)
+                }
+                reportCrash(stopped = true)
+            }
+    }
+
     /**
      * The server crashed again ([stopped] false: the watchdog is restarting it) or did not come
      * back after a restart. Either shows in this notification; one that stayed down also alerts if
      * the user's "Helper notifications" setting allows it. A first restart that brings the server
      * back within [RECOVERY_WAIT_MS] reports nothing (#35).
      */
+
+    /** A setting that is on right now and is known to get the service killed, else null. Observed state, not proof. */
+    private fun likelyCause(): String? {
+        val ctx = applicationContext
+        val power = ctx.getSystemService(POWER_SERVICE) as? android.os.PowerManager
+        return when {
+            power?.isPowerSaveMode == true -> getString(R.string.watchdog_cause_battery_saver)
+            !SettingsHelper.isIgnoringBatteryOptimizations(ctx) -> getString(R.string.watchdog_cause_battery_optimization)
+            else -> null
+        }
+    }
+
     private fun reportCrash(stopped: Boolean) {
         val ctx = applicationContext
         val actions = mutableListOf(ShizukuIssues.retryAction(ctx))
@@ -402,10 +436,12 @@ class WatchdogService : Service() {
             PendingIntent.getActivity(
                 this,
                 10,
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/thejaustin/ShizukuPlus/wiki#shizuku-keeps-stopping-randomly"))
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/thejaustin/ShizukuPlus/wiki/ShizukuPlus-Knowledgebase#shizuku-keeps-stopping-randomly"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+        val cause = likelyCause()
+        if (cause != null) ManagerActivityLog.log(ctx, "Watchdog: possible cause - $cause")
         ShizukuIssues.report(
             ctx,
             if (stopped) {
@@ -415,9 +451,10 @@ class WatchdogService : Service() {
                     KEY_CRASHED,
                     ShizukuIssues.Severity.PROBLEM,
                     getString(R.string.watchdog_shizuku_crashed_title),
-                    getString(R.string.watchdog_shizuku_crashed_text),
+                    getString(R.string.watchdog_shizuku_crashed_text) + (cause?.let { " " + getString(R.string.watchdog_possible_cause, it) } ?: ""),
                     actions,
                     learnMore,
+                    helpCheckId = "watchdog_crash",
                 )
             },
         )

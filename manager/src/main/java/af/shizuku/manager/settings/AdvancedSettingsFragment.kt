@@ -8,7 +8,6 @@ import af.shizuku.manager.backup.BackupRestoreManager
 import af.shizuku.manager.backup.CryptoUtils
 import af.shizuku.manager.ktx.startWithSceneTransition
 import af.shizuku.manager.security.BiometricLock
-import af.shizuku.manager.utils.EnvironmentUtils
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -202,18 +201,35 @@ class AdvancedSettingsFragment : BaseSettingsFragment() {
             true
         }
 
-        findPreference<TwoStatePreference>(KEY_ENABLE_ACTIVITY_LOG)?.setOnPreferenceChangeListener { _, _ ->
-            ShizukuSettings.syncAllPlusFeaturesToServer()
-            true
+        // Off / On / On + Home stands in for the two switches it replaced; the old keys stay the
+        // source of truth so backups, onboarding and Home keep reading them.
+        val logOpen = findPreference<Preference>("activity_log")
+        findPreference<ConnectedButtonGroupPreference>("activity_log_mode")?.apply {
+            val prefs = ShizukuSettings.getPreferences()
+            value =
+                when {
+                    !ShizukuSettings.isActivityLogEnabled() -> "off"
+                    prefs.getBoolean(ShizukuSettings.Keys.KEY_SHOW_ACTIVITY_LOG_HOME, true) -> "on_home"
+                    else -> "on"
+                }
+            logOpen?.isEnabled = value != "off"
+            setOnPreferenceChangeListener { _, newValue ->
+                val mode = newValue as String
+                prefs
+                    .edit()
+                    .putBoolean(KEY_ENABLE_ACTIVITY_LOG, mode != "off")
+                    .putBoolean(ShizukuSettings.Keys.KEY_SHOW_ACTIVITY_LOG_HOME, mode == "on_home")
+                    .apply()
+                logOpen?.isEnabled = mode != "off"
+                ShizukuSettings.syncAllPlusFeaturesToServer()
+                true
+            }
         }
 
         findPreference<Preference>("scripting")?.setOnPreferenceClickListener {
             startActivity(Intent(context, af.shizuku.manager.scripting.ScriptingActivity::class.java))
             true
         }
-
-        findPreference<CollapsiblePreferenceCategory>("category_adb_tools")
-            ?.setChildAvailable(KEY_LEGACY_PAIRING, !EnvironmentUtils.isTelevision())
 
         findPreference<Preference>("reset_adb_keys")?.setOnPreferenceClickListener {
             MaterialAlertDialogBuilder(context)
@@ -231,17 +247,6 @@ class AdvancedSettingsFragment : BaseSettingsFragment() {
                 }.setNegativeButton(android.R.string.cancel, null)
                 .show()
             true
-        }
-
-        // Feature 2 (#461): hide_backup_settings toggle — hides the Backup & Restore category
-        // from the About screen (AboutSettingsFragment). The toggle is effective on next
-        // entry into About (no recreate needed; the fragment re-reads the setting on resume).
-        findPreference<TwoStatePreference>("hide_backup_settings")?.apply {
-            isChecked = ShizukuSettings.isHideBackupSettingsEnabled()
-            setOnPreferenceChangeListener { _, newValue ->
-                if (newValue is Boolean) ShizukuSettings.setHideBackupSettingsEnabled(newValue)
-                true
-            }
         }
 
         // Feature 1 (#469): Package identity info — shows current package name and explains
@@ -263,50 +268,6 @@ class AdvancedSettingsFragment : BaseSettingsFragment() {
                         notifyUser(R.string.app_management_package_copied)
                     }.show()
                 true
-            }
-        }
-
-        // The manifest's namespace (af.shizuku.manager) differs from the per-flavor applicationId
-        // (context.packageName), so ".LauncherAlias" must resolve against the namespace, not the
-        // package name, or ComponentName construction throws "Component class ... does not exist"
-        // (SHIZUKUPLUS-7R).
-        findPreference<TwoStatePreference>("hide_launcher_icon")?.apply {
-            isChecked = ShizukuSettings.isHideLauncherIconEnabled()
-            setOnPreferenceChangeListener { pref, newValue ->
-                val enable = newValue as? Boolean ?: return@setOnPreferenceChangeListener false
-                if (enable) {
-                    MaterialAlertDialogBuilder(context)
-                        .setTitle(R.string.stealth_mode_enable_title)
-                        .setMessage(getString(R.string.stealth_mode_enable_message, context.packageName))
-                        .setPositiveButton(R.string.stealth_mode_enable_button) { _, _ ->
-                            ShizukuSettings.setHideLauncherIconEnabled(true)
-                            af.shizuku.manager.utils.AppAliasManager
-                                .applyAlias(context, "")
-                            (pref as? TwoStatePreference)?.isChecked = true
-                        }.setNegativeButton(android.R.string.cancel) { _, _ ->
-                            (pref as? TwoStatePreference)?.isChecked = false
-                        }.show()
-                    false
-                } else {
-                    ShizukuSettings.setHideLauncherIconEnabled(false)
-                    af.shizuku.manager.utils.AppAliasManager
-                        .applyAlias(context, ShizukuSettings.getAppIconAlias())
-                    true
-                }
-            }
-        }
-
-        // Capabilities: Custom API and System Governors
-        findPreference<TwoStatePreference>(KEY_CUSTOM_API_ENABLED)?.apply {
-            isChecked = ShizukuSettings.isCustomApiEnabled()
-            setOnPreferenceChangeListener { _, newValue ->
-                val enabled = newValue as? Boolean ?: return@setOnPreferenceChangeListener false
-                maybePromptRestart(KEY_CUSTOM_API_ENABLED, enabled) {
-                    ShizukuSettings.setCustomApiEnabled(enabled)
-                    isChecked = enabled
-                    ShizukuSettings.syncAllPlusFeaturesToServer()
-                }
-                false
             }
         }
 

@@ -6,13 +6,8 @@ import af.shizuku.manager.R
 import af.shizuku.manager.ShizukuSettings
 import af.shizuku.manager.adb.AdbPairingTutorialActivity
 import af.shizuku.manager.databinding.ActivityOnboardingBinding
-import af.shizuku.manager.databinding.PageOnboardingGesturesBinding
-import af.shizuku.manager.databinding.PageOnboardingLayoutNavBinding
-import af.shizuku.manager.databinding.PageOnboardingLongpressBinding
-import af.shizuku.manager.databinding.PageOnboardingM3eBinding
 import af.shizuku.manager.databinding.PageOnboardingSecurityDoctorBinding
 import af.shizuku.manager.databinding.PageOnboardingSetupBinding
-import af.shizuku.manager.databinding.PageOnboardingSwipeBinding
 import af.shizuku.manager.databinding.PageOnboardingWelcomeBinding
 import af.shizuku.manager.databinding.PageOnboardingWelcomeReturningBinding
 import af.shizuku.manager.home.StartWirelessAdbViewHolder
@@ -21,9 +16,13 @@ import af.shizuku.manager.ktx.themeColor
 import af.shizuku.manager.starter.Starter
 import af.shizuku.manager.starter.StarterActivity
 import af.shizuku.manager.update.UpdateInstaller
+import af.shizuku.manager.utils.AssistantLevel
+import af.shizuku.manager.utils.CardBorder
 import af.shizuku.manager.utils.EnvironmentUtils
 import af.shizuku.manager.utils.HapticUtils
 import af.shizuku.manager.utils.MotionUtils.applySpringTouch
+import af.shizuku.manager.utils.MotionUtils.springTo
+import af.shizuku.manager.utils.NetworkStateHelper
 import af.shizuku.manager.utils.NetworkTrust
 import af.shizuku.manager.utils.SettingsBackupManager
 import af.shizuku.manager.utils.ShizukuStateMachine
@@ -31,23 +30,37 @@ import android.Manifest
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
+import android.widget.CompoundButton
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.isVisible
+import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rikka.core.util.ClipboardUtils
 import timber.log.Timber
 import java.io.File
@@ -56,18 +69,36 @@ class OnboardingActivity : AppActivity() {
     companion object {
         const val EXTRA_NEW_FEATURES_ONLY = "extra_new_features_only"
         const val EXTRA_SINCE_VERSION_CODE = "extra_since_version_code"
+
+        private const val STATE_PAGE = "onboarding_page"
+        private const val STATE_PENDING_PAIR = "onboarding_pending_pair"
+        private const val STATE_PENDING_SUCCESS = "onboarding_pending_success"
+        private const val STATE_AUTO_ADVANCED = "onboarding_auto_advanced"
+        private const val STATE_START_METHOD = "onboarding_start_method"
+        private const val STATE_START_FAILED = "onboarding_start_failed"
     }
+
+    /** What the setup page's main card shows, picked from the phone's state in [computeSetupUi]. */
+    private enum class SetupUi {
+        RUNNING,
+        STARTING,
+        FAILED,
+        ROOT,
+        OLD_ANDROID,
+        DEV_OFF,
+        WIFI_OFF,
+        NOT_PAIRED,
+        PAIRED,
+    }
+
+    /** The way a start was tried from this screen, so Try again repeats it. */
+    private enum class StartMethod { NONE, ROOT, WIRELESS }
 
     enum class PageType {
         WELCOME,
         WELCOME_RETURNING,
         SETUP,
-        M3E,
-        LAYOUT_NAV,
         SECURITY_DOCTOR,
-        SWIPE,
-        GESTURES,
-        LONG_PRESS,
     }
 
     private lateinit var binding: ActivityOnboardingBinding
@@ -80,34 +111,46 @@ class OnboardingActivity : AppActivity() {
         if (isNewFeaturesOnly) {
             listOf(
                 PageType.WELCOME_RETURNING,
-                PageType.M3E,
-                PageType.LAYOUT_NAV,
-                PageType.SECURITY_DOCTOR,
-                PageType.SWIPE,
-                PageType.GESTURES,
-                PageType.LONG_PRESS,
             )
         } else {
             listOf(
                 PageType.WELCOME,
                 PageType.SETUP,
-                PageType.M3E,
-                PageType.LAYOUT_NAV,
                 PageType.SECURITY_DOCTOR,
-                PageType.SWIPE,
-                PageType.GESTURES,
-                PageType.LONG_PRESS,
             )
         }
     }
 
     // Setup page live refs
     private var setupStatusRunning: View? = null
+    private var setupPage: PageOnboardingSetupBinding? = null
 
-    // Swipe page live refs
-    private var swipeIconRight: ImageView? = null
-    private var swipeIconLeft: ImageView? = null
+    // Only a start seen on this screen moves on by itself, and only once.
+    private var lastSeenRunning = false
+    private var autoAdvanced = false
+
+    // Started while the Starter or pairing screen was in front: play the success on return.
+    private var pendingSetupSuccess = false
+    private val advanceFromSetup =
+        Runnable {
+            val setupIdx = pages.indexOf(PageType.SETUP)
+            if (!isFinishing && setupIdx >= 0 && binding.pager.currentItem == setupIdx && setupIdx + 1 < pages.size) {
+                binding.pager.currentItem = setupIdx + 1
+            }
+        }
+
     private var pendingPairLaunch: Boolean = false
+
+    // A start made from this screen, and whether it ended without the service running.
+    private var startMethod = StartMethod.NONE
+    private var startFailed = false
+
+    // Set by a start, cleared by any other trip away, so only leaving for the Starter counts.
+    private var startPending = false
+    private var awayDuringStart = false
+    private var renderedUi: SetupUi? = null
+    private var lastState: ShizukuStateMachine.State? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val notifPermissionLauncher =
         registerForActivityResult(
@@ -124,18 +167,25 @@ class OnboardingActivity : AppActivity() {
             ActivityResultContracts.OpenDocument(),
         ) { uri ->
             if (uri != null) {
-                try {
-                    contentResolver.openInputStream(uri)?.use { stream ->
-                        val json = stream.bufferedReader().use { it.readText() }
-                        if (SettingsBackupManager.importAndCommit(this, json, trustPrivileged = false)) {
-                            onBackupRestored(null)
-                        } else {
-                            Toast.makeText(this, getString(R.string.restore_failed_generic, "Invalid backup format"), Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    try {
+                        val json =
+                            withContext(Dispatchers.IO) {
+                                contentResolver.openInputStream(uri)?.use { stream ->
+                                    stream.bufferedReader().use { it.readText() }
+                                }
+                            }
+                        if (json != null) {
+                            if (SettingsBackupManager.importAndCommit(this@OnboardingActivity, json, trustPrivileged = false)) {
+                                onBackupRestored(null)
+                            } else {
+                                Toast.makeText(this@OnboardingActivity, getString(R.string.restore_failed_generic, getString(R.string.onboarding_restore_invalid)), Toast.LENGTH_SHORT).show()
+                            }
                         }
+                    } catch (e: Exception) {
+                        Timber.e(e, "Failed to restore backup from picked document")
+                        Toast.makeText(this@OnboardingActivity, getString(R.string.restore_failed_generic, e.localizedMessage ?: ""), Toast.LENGTH_SHORT).show()
                     }
-                } catch (e: Exception) {
-                    Timber.e(e, "Failed to restore backup from picked document")
-                    Toast.makeText(this, getString(R.string.restore_failed_generic, e.localizedMessage ?: ""), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -171,6 +221,13 @@ class OnboardingActivity : AppActivity() {
 
         isNewFeaturesOnly = intent.getBooleanExtra(EXTRA_NEW_FEATURES_ONLY, false)
         sinceVersionCode = intent.getIntExtra(EXTRA_SINCE_VERSION_CODE, -1)
+        if (savedInstanceState != null) {
+            pendingPairLaunch = savedInstanceState.getBoolean(STATE_PENDING_PAIR)
+            pendingSetupSuccess = savedInstanceState.getBoolean(STATE_PENDING_SUCCESS)
+            autoAdvanced = savedInstanceState.getBoolean(STATE_AUTO_ADVANCED)
+            startMethod = StartMethod.values().getOrElse(savedInstanceState.getInt(STATE_START_METHOD)) { StartMethod.NONE }
+            startFailed = savedInstanceState.getBoolean(STATE_START_FAILED)
+        }
         binding = ActivityOnboardingBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -192,23 +249,19 @@ class OnboardingActivity : AppActivity() {
         binding.pager.adapter = onboardingAdapter
         binding.pager.offscreenPageLimit = pages.size
 
-        setupDots()
+        // Back on the page the user was on before a rotation or a trip through low memory.
+        val restoredPage = savedInstanceState?.getInt(STATE_PAGE, 0)?.coerceIn(0, pages.size - 1) ?: 0
+        if (restoredPage > 0) binding.pager.setCurrentItem(restoredPage, false)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        setupDots(restoredPage)
+        // One page needs no position dots.
+        binding.dotsContainer.visibility = if (pages.size > 1) View.VISIBLE else View.GONE
 
         binding.pager.registerOnPageChangeCallback(
             object : ViewPager2.OnPageChangeCallback() {
                 override fun onPageSelected(position: Int) {
                     updateDots(position)
                     updateButtons(position)
-                    val currentPage = pages.getOrNull(position)
-                    if (currentPage == PageType.SWIPE) {
-                        binding.pager.postDelayed({ animateSwipeIcons() }, 300)
-                    }
                 }
             },
         )
@@ -227,31 +280,529 @@ class OnboardingActivity : AppActivity() {
 
         binding.btnSkip.setOnClickListener { completeOnboarding() }
 
-        updateDots(0)
-        updateButtons(0)
+        // Back steps to the previous page; only the first page leaves.
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val current = binding.pager.currentItem
+                    if (current > 0) {
+                        binding.pager.currentItem = current - 1
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            },
+        )
 
+        updateButtons(binding.pager.currentItem)
+
+        // Running already when the tour opened is not a start the user just made.
+        lastSeenRunning = ShizukuStateMachine.get() == ShizukuStateMachine.State.RUNNING
+        lastState = ShizukuStateMachine.get()
         ShizukuStateMachine.addListener(stateListener)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::binding.isInitialized) outState.putInt(STATE_PAGE, binding.pager.currentItem)
+        outState.putBoolean(STATE_PENDING_PAIR, pendingPairLaunch)
+        outState.putBoolean(STATE_PENDING_SUCCESS, pendingSetupSuccess)
+        outState.putBoolean(STATE_AUTO_ADVANCED, autoAdvanced)
+        outState.putInt(STATE_START_METHOD, startMethod.ordinal)
+        outState.putBoolean(STATE_START_FAILED, startFailed)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Wi-Fi coming and going changes which setup card is the right one.
+        if (networkCallback == null && pages.contains(PageType.SETUP)) {
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return
+            val callback =
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = postRenderSetup()
+
+                    override fun onLost(network: Network) = postRenderSetup()
+                }
+            try {
+                cm.registerDefaultNetworkCallback(callback)
+                networkCallback = callback
+            } catch (e: Exception) {
+                Timber.w(e, "Couldn't watch the network for the setup page")
+            }
+        }
+    }
+
+    override fun onStop() {
+        networkCallback?.let {
+            try {
+                getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it)
+            } catch (_: Exception) {
+            }
+        }
+        networkCallback = null
+        super.onStop()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // The Starter screen is in front now; what state we come back to decides if it worked.
+        if (startPending) {
+            startPending = false
+            awayDuringStart = true
+        }
+    }
+
+    private fun postRenderSetup() {
+        runOnUiThread { if (!isFinishing && !isDestroyed) renderSetup() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from the pairing screen: Pair may now be done.
+        refreshWadbButtons()
+        val state = ShizukuStateMachine.get()
+        if (awayDuringStart) {
+            awayDuringStart = false
+            // Back from the Starter and still not up: that start didn't work.
+            if (state != ShizukuStateMachine.State.RUNNING && state != ShizukuStateMachine.State.STARTING) startFailed = true
+        }
+        if (pendingSetupSuccess) {
+            pendingSetupSuccess = false
+            if (state == ShizukuStateMachine.State.RUNNING) playSetupSuccess()
+        }
+        renderSetup()
     }
 
     override fun onDestroy() {
         ShizukuStateMachine.removeListener(stateListener)
+        if (::binding.isInitialized) binding.pager.removeCallbacks(advanceFromSetup)
         super.onDestroy()
     }
 
-    private fun updateSetupPageState(state: ShizukuStateMachine.State) {
-        val isRunning = state == ShizukuStateMachine.State.RUNNING
-        setupStatusRunning?.visibility = if (isRunning) View.VISIBLE else View.GONE
-        val setupIdx = pages.indexOf(PageType.SETUP)
-        if (setupIdx >= 0 && isRunning && binding.pager.currentItem == setupIdx && !isFinishing) {
-            binding.pager.postDelayed({
-                if (!isFinishing && binding.pager.currentItem == setupIdx && setupIdx + 1 < pages.size) {
-                    binding.pager.currentItem = setupIdx + 1
-                }
-            }, 1800)
+    /**
+     * Nothing stores "paired" as such, so this goes by what only a pairing (or TCP mode) allows:
+     * a port saved after a successful ADB connect, a TCP port, or a server already running.
+     */
+    private fun hasAdbPairing(): Boolean =
+        ShizukuSettings.getLastPort() > 0 ||
+            EnvironmentUtils.getAdbTcpPort() > 0 ||
+            ShizukuStateMachine.get() == ShizukuStateMachine.State.RUNNING
+
+    /** Pair is the filled button until this device has a pairing, then Start takes its place. */
+    private fun refreshWadbButtons() {
+        val page = setupPage ?: return
+        if (page.cardWadb.visibility != View.VISIBLE) return
+        // Before Android 11 there is no pairing step, so Start is the only action.
+        val tls = EnvironmentUtils.isTlsSupported()
+        val needsPair = tls && !hasAdbPairing()
+        val start = View.OnClickListener { startWireless() }
+        val pair = View.OnClickListener { onPairClicked() }
+        page.btnWadbPrimary.setText(if (needsPair) R.string.onboarding_setup_pair else R.string.home_root_button_start)
+        page.btnWadbPrimary.setOnClickListener(if (needsPair) pair else start)
+        page.btnWadbSecondary.visibility = if (tls) View.VISIBLE else View.GONE
+        page.btnWadbSecondary.setText(if (needsPair) R.string.home_root_button_start else R.string.adb_pairing)
+        page.btnWadbSecondary.setOnClickListener(if (needsPair) start else pair)
+        page.textWadbStep.visibility = if (tls) View.VISIBLE else View.GONE
+        page.textWadbStep.setText(if (needsPair) R.string.onboarding_setup_step_pair else R.string.onboarding_setup_step_start)
+        if (page.wadbActions.tag != needsPair) {
+            page.wadbActions.tag = needsPair
+            fitButtonRow(page.wadbActions)
         }
     }
 
-    private fun setupDots() {
+    private fun updateSetupPageState(state: ShizukuStateMachine.State) {
+        val previous = lastState
+        lastState = state
+        when (state) {
+            ShizukuStateMachine.State.RUNNING -> {
+                // That start worked; a later stop isn't a failed start from here.
+                startFailed = false
+                startMethod = StartMethod.NONE
+            }
+            ShizukuStateMachine.State.STARTING -> startFailed = false
+            ShizukuStateMachine.State.CRASHED -> if (startMethod != StartMethod.NONE) startFailed = true
+            ShizukuStateMachine.State.STOPPED ->
+                if (startMethod != StartMethod.NONE && previous == ShizukuStateMachine.State.STARTING) startFailed = true
+            else -> Unit
+        }
+        updateSuccessRow(state)
+        renderSetup()
+    }
+
+    private fun updateSuccessRow(state: ShizukuStateMachine.State) {
+        val isRunning = state == ShizukuStateMachine.State.RUNNING
+        val justStarted = isRunning && !lastSeenRunning
+        lastSeenRunning = isRunning
+        refreshWadbButtons()
+        val status = setupStatusRunning ?: return
+        if (!isRunning) {
+            pendingSetupSuccess = false
+            status.visibility = View.GONE
+            return
+        }
+        if (justStarted) {
+            val setupIdx = pages.indexOf(PageType.SETUP)
+            val onSetupPage = setupIdx >= 0 && binding.pager.currentItem == setupIdx
+            if (onSetupPage && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                // Hidden behind another screen: keep the row hidden so it can play on return.
+                pendingSetupSuccess = true
+                status.visibility = View.GONE
+                return
+            }
+            if (onSetupPage) {
+                playSetupSuccess()
+            } else {
+                // Off screen it just appears; no buzz for a page the user isn't looking at.
+                showSetupSuccess(status, animate = false)
+            }
+        } else if (!pendingSetupSuccess && status.visibility != View.VISIBLE) {
+            // Already running: show it and let the user tap Next.
+            showSetupSuccess(status, animate = false)
+        }
+    }
+
+    /** Developer options as far as an app can tell; a hidden value counts as on. */
+    private fun isDeveloperOptionsOn(): Boolean =
+        try {
+            Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) > 0 ||
+                Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) > 0 ||
+                // Android 17 reads these as 0 for apps, so 0 says nothing there.
+                Build.VERSION.SDK_INT >= 37
+        } catch (_: Exception) {
+            true
+        }
+
+    /** Picks the one card that fits this phone right now, most pressing first. */
+    private fun computeSetupUi(state: ShizukuStateMachine.State): SetupUi {
+        if (state == ShizukuStateMachine.State.RUNNING) {
+            // Started behind the Starter screen: keep "Starting" up until the success plays on return.
+            return if (pendingSetupSuccess) SetupUi.STARTING else SetupUi.RUNNING
+        }
+        if (state == ShizukuStateMachine.State.STARTING) return SetupUi.STARTING
+        if (startFailed) return SetupUi.FAILED
+        if (EnvironmentUtils.isRooted()) return SetupUi.ROOT
+        val tls = EnvironmentUtils.isTlsSupported()
+        // A TCP port (adb tcpip, or a TV) skips pairing, Wi-Fi checks and Developer options.
+        val tcp = EnvironmentUtils.getAdbTcpPort() > 0 || ShizukuSettings.getTcpMode()
+        if (!tls && !EnvironmentUtils.isTelevision() && !tcp) return SetupUi.OLD_ANDROID
+        if (!tcp && !isDeveloperOptionsOn()) return SetupUi.DEV_OFF
+        if (!tcp && tls && !NetworkStateHelper.isWirelessAdbSupportedNetwork(this)) return SetupUi.WIFI_OFF
+        return if (tls && !hasAdbPairing()) SetupUi.NOT_PAIRED else SetupUi.PAIRED
+    }
+
+    private fun startWithRoot() {
+        startMethod = StartMethod.ROOT
+        startFailed = false
+        startPending = true
+        startActivity(
+            Intent(this, StarterActivity::class.java).apply {
+                putExtra(StarterActivity.EXTRA_IS_ROOT, true)
+            },
+        )
+    }
+
+    private fun startWireless() {
+        startMethod = StartMethod.WIRELESS
+        startFailed = false
+        startPending = true
+        StartWirelessAdbViewHolder.start(this, lifecycleScope)
+    }
+
+    private fun retryStart() {
+        when (startMethod) {
+            StartMethod.ROOT -> startWithRoot()
+            else -> startWireless()
+        }
+        renderSetup()
+    }
+
+    private fun openGuide() {
+        startPending = false
+        af.shizuku.manager.knowledgebase.KnowledgebaseHelper.show(
+            this,
+            af.shizuku.manager.knowledgebase.KnowledgebaseRegistry.TOPIC_WIRELESS_ADB,
+        )
+    }
+
+    private fun openSafely(vararg intents: Intent) {
+        startPending = false
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        Timber.w("No screen on this phone handles %s", intents.firstOrNull()?.action)
+    }
+
+    private fun openWifiSettings() {
+        val panel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_WIFI) else null
+        openSafely(*listOfNotNull(panel, Intent(Settings.ACTION_WIFI_SETTINGS)).toTypedArray())
+    }
+
+    private class SetupAction(
+        val text: CharSequence,
+        val onClick: () -> Unit,
+    )
+
+    /**
+     * Draws the setup page for [computeSetupUi]: one card with an icon, a status word, a short
+     * reason and one filled action, then every other way that works on this phone, root first.
+     */
+    private fun renderSetup() {
+        val page = setupPage ?: return
+        val ui = computeSetupUi(ShizukuStateMachine.get())
+        val showWadb =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ||
+                EnvironmentUtils.isTelevision() ||
+                EnvironmentUtils.getAdbTcpPort() > 0
+        val rooted = EnvironmentUtils.isRooted()
+        val busy = ui == SetupUi.RUNNING || ui == SetupUi.STARTING
+        val changed = ui != renderedUi
+        renderedUi = ui
+
+        page.cardState.isVisible = ui != SetupUi.RUNNING
+        page.textStateLabel.isVisible = !busy && ui != SetupUi.FAILED
+        page.btnSetupLater.isVisible = ui != SetupUi.RUNNING
+
+        if (changed) renderStateCard(page, ui)
+
+        // Every other way that works here; the main card's own way isn't repeated below it.
+        val wadbOnCard = ui == SetupUi.NOT_PAIRED || ui == SetupUi.PAIRED || ui == SetupUi.WIFI_OFF || ui == SetupUi.DEV_OFF
+        page.cardRoot.isVisible = !busy && rooted && ui != SetupUi.ROOT
+        page.cardWadb.isVisible = !busy && showWadb && !wadbOnCard
+        page.cardAdb.isVisible = !busy && ui != SetupUi.OLD_ANDROID
+        page.textOtherWays.isVisible = page.cardRoot.isVisible || page.cardWadb.isVisible || page.cardAdb.isVisible
+        refreshWadbButtons()
+        // Read changes out only from now on, not the first fill while the page may be off screen.
+        ViewCompat.setAccessibilityLiveRegion(page.cardState, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+        ViewCompat.setAccessibilityLiveRegion(page.statusRunning, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+    }
+
+    /** The main card's icon, word, text and buttons; only redrawn when its state changes. */
+    private fun renderStateCard(
+        page: PageOnboardingSetupBinding,
+        ui: SetupUi,
+    ) {
+        val appName = getString(R.string.app_name)
+        val guide = SetupAction(getString(R.string.home_wireless_adb_view_guide_button)) { openGuide() }
+        var icon = R.drawable.ic_wadb_24
+        var word = R.string.onboarding_v2_status_not_running
+        val title: String
+        val desc: String
+        var primary: SetupAction? = null
+        var secondary: SetupAction? = null
+        var tertiary: SetupAction? = null
+        when (ui) {
+            SetupUi.RUNNING, SetupUi.STARTING -> {
+                icon = R.drawable.ic_server_start_24
+                word = R.string.onboarding_v2_status_starting
+                title = getString(R.string.onboarding_v2_setup_starting_title, appName)
+                desc = getString(R.string.onboarding_v2_setup_starting_desc)
+            }
+            SetupUi.FAILED -> {
+                icon = R.drawable.ic_server_error_24
+                word = R.string.onboarding_v2_status_failed
+                title = getString(R.string.onboarding_v2_setup_failed_title)
+                desc = getString(R.string.onboarding_v2_setup_failed_desc)
+                primary = SetupAction(getString(R.string.onboarding_v2_setup_retry)) { retryStart() }
+                secondary =
+                    SetupAction(getString(R.string.onboarding_v2_setup_open_doctor)) {
+                        openSafely(Intent(this, af.shizuku.manager.settings.ServiceDoctorActivity::class.java))
+                    }
+            }
+            SetupUi.ROOT -> {
+                icon = R.drawable.ic_root_24
+                title = getString(R.string.onboarding_v2_setup_root_title)
+                desc = getString(R.string.onboarding_setup_root_desc)
+                primary = SetupAction(getString(R.string.home_root_button_start)) { startWithRoot() }
+            }
+            SetupUi.OLD_ANDROID -> {
+                icon = R.drawable.ic_smartphone_24
+                word = R.string.onboarding_v2_status_blocked
+                title = getString(R.string.onboarding_v2_setup_old_android_title)
+                desc = getString(R.string.onboarding_v2_setup_old_android_desc, Build.VERSION.RELEASE)
+                primary = SetupAction(getString(R.string.home_adb_button_view_command)) { showAdbCommandDialog() }
+            }
+            SetupUi.DEV_OFF -> {
+                icon = R.drawable.ic_code_24
+                word = R.string.onboarding_v2_status_blocked
+                title = getString(R.string.onboarding_v2_setup_dev_off_title)
+                desc = getString(R.string.onboarding_v2_setup_dev_off_desc)
+                primary =
+                    SetupAction(getString(R.string.onboarding_v2_setup_open_about)) {
+                        openSafely(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+                    }
+                secondary = guide
+            }
+            SetupUi.WIFI_OFF -> {
+                icon = R.drawable.ic_wifi_24
+                word = R.string.onboarding_v2_status_blocked
+                title = getString(R.string.onboarding_v2_setup_wifi_off_title)
+                desc = getString(R.string.onboarding_v2_setup_wifi_off_desc)
+                primary = SetupAction(getString(R.string.onboarding_v2_setup_open_wifi)) { openWifiSettings() }
+                secondary = guide
+            }
+            SetupUi.NOT_PAIRED -> {
+                title = getString(R.string.onboarding_v2_setup_pair_title)
+                desc = getString(R.string.onboarding_v2_setup_pair_desc)
+                primary = SetupAction(getString(R.string.onboarding_setup_pair)) { onPairClicked() }
+                secondary = guide
+            }
+            SetupUi.PAIRED -> {
+                title = getString(R.string.onboarding_v2_setup_start_title, appName)
+                desc = getString(R.string.onboarding_v2_setup_start_desc)
+                primary = SetupAction(getString(R.string.home_root_button_start)) { startWireless() }
+                if (EnvironmentUtils.isTlsSupported()) {
+                    secondary = SetupAction(getString(R.string.onboarding_v2_setup_pair_again)) { onPairClicked() }
+                }
+                tertiary = guide
+            }
+        }
+
+        // The icon tile: red only for a failed start, and always next to a word.
+        val failed = ui == SetupUi.FAILED
+        page.stateIcon.setImageResource(icon)
+        page.stateIcon.backgroundTintList =
+            ColorStateList.valueOf(
+                themeColor(if (failed) com.google.android.material.R.attr.colorErrorContainer else com.google.android.material.R.attr.colorTertiaryContainer),
+            )
+        page.stateIcon.imageTintList =
+            ColorStateList.valueOf(
+                themeColor(if (failed) com.google.android.material.R.attr.colorOnErrorContainer else com.google.android.material.R.attr.colorOnTertiaryContainer),
+            )
+        page.stateIcon.isVisible = ui != SetupUi.STARTING
+        page.stateProgress.isVisible = ui == SetupUi.STARTING
+        page.stateWord.setText(word)
+        page.stateWord.setTextColor(
+            themeColor(if (failed) androidx.appcompat.R.attr.colorError else androidx.appcompat.R.attr.colorPrimary),
+        )
+        page.stateTitle.text = title
+        page.stateDesc.text = desc
+        page.stateHeader.contentDescription = "${getString(word)}. $title"
+
+        fun MaterialButton.show(action: SetupAction?) {
+            isVisible = action != null
+            if (action == null) {
+                setOnClickListener(null)
+                return
+            }
+            text = action.text
+            setOnClickListener {
+                HapticUtils.tap(it)
+                action.onClick()
+            }
+        }
+        page.btnStatePrimary.show(primary)
+        page.btnStateSecondary.show(secondary)
+        page.btnStateTertiary.show(tertiary)
+        page.stateActions.isVisible = primary != null
+        if (primary != null) fitButtonRow(page.stateActions)
+    }
+
+    private val savedRowParams = java.util.WeakHashMap<View, IntArray>()
+
+    /**
+     * Keeps a row of buttons inside the screen: side by side while they fit, stacked full width
+     * when they don't (large font sizes, long translations, narrow windows).
+     */
+    private fun fitButtonRow(row: LinearLayout) {
+        val gap = dpToPx(8)
+        val children = (0 until row.childCount).map { row.getChildAt(it) }
+        children.forEach { child ->
+            val lp = child.layoutParams as LinearLayout.LayoutParams
+            savedRowParams.getOrPut(child) { intArrayOf(lp.width, (lp.weight * 1000).toInt(), lp.marginStart, lp.marginEnd, lp.topMargin) }
+        }
+
+        fun layOut(stacked: Boolean) {
+            row.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            var first = true
+            children.forEach { child ->
+                val saved = savedRowParams.getValue(child)
+                val lp = child.layoutParams as LinearLayout.LayoutParams
+                if (stacked) {
+                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                    lp.weight = 0f
+                    lp.marginStart = 0
+                    lp.marginEnd = 0
+                    lp.topMargin = if (first || child.visibility == View.GONE) 0 else gap
+                } else {
+                    lp.width = saved[0]
+                    lp.weight = saved[1] / 1000f
+                    lp.marginStart = saved[2]
+                    lp.marginEnd = saved[3]
+                    lp.topMargin = saved[4]
+                }
+                if (child.visibility != View.GONE) first = false
+                child.layoutParams = lp
+            }
+        }
+
+        if (resources.configuration.fontScale >= 1.3f) {
+            layOut(stacked = true)
+            return
+        }
+        layOut(stacked = false)
+        row.post {
+            val available = row.width - row.paddingStart - row.paddingEnd
+            if (available <= 0) return@post
+            val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            val needed =
+                children.filter { it.visibility != View.GONE }.sumOf { child ->
+                    child.measure(unspecified, unspecified)
+                    val lp = child.layoutParams as LinearLayout.LayoutParams
+                    child.measuredWidth + lp.marginStart + lp.marginEnd
+                }
+            if (needed > available) layOut(stacked = true)
+        }
+    }
+
+    /** Success on the visible setup page: animate, then move on once. */
+    private fun playSetupSuccess() {
+        val status = setupStatusRunning ?: return
+        showSetupSuccess(status, animate = true)
+        val setupIdx = pages.indexOf(PageType.SETUP)
+        if (!autoAdvanced && setupIdx >= 0 && binding.pager.currentItem == setupIdx && !isFinishing) {
+            autoAdvanced = true
+            binding.pager.removeCallbacks(advanceFromSetup)
+            binding.pager.postDelayed(advanceFromSetup, 1800)
+        }
+    }
+
+    /** The "it worked" row: the check scales in with a success haptic, or just appears. */
+    private fun showSetupSuccess(
+        status: View,
+        animate: Boolean,
+    ) {
+        val icon = setupPage?.statusRunningIcon
+        status.animate().cancel()
+        icon?.animate()?.cancel()
+        status.visibility = View.VISIBLE
+        val duration = ShizukuSettings.scaledAnimationDuration(300)
+        if (animate) HapticUtils.success(status)
+        if (!animate || duration <= 0L) {
+            status.alpha = 1f
+            icon?.scaleX = 1f
+            icon?.scaleY = 1f
+            return
+        }
+        status.alpha = 0f
+        status
+            .animate()
+            .alpha(1f)
+            .setDuration(duration)
+            .start()
+        // The check springs in (it may overshoot); the fade above never does.
+        icon?.scaleX = 0.4f
+        icon?.scaleY = 0.4f
+        icon?.springTo(SpringAnimation.SCALE_X, 1f, com.google.android.material.R.attr.motionSpringFastSpatial)
+        icon?.springTo(SpringAnimation.SCALE_Y, 1f, com.google.android.material.R.attr.motionSpringFastSpatial)
+    }
+
+    private fun setupDots(selected: Int) {
         binding.dotsContainer.removeAllViews()
         dots.clear()
         val dotWidth = dpToPx(8)
@@ -263,10 +814,12 @@ class OnboardingActivity : AppActivity() {
         repeat(pages.size) { i ->
             val dot =
                 View(this).apply {
-                    val w = if (i == 0) pillWidth else dotWidth
+                    val w = if (i == selected) pillWidth else dotWidth
                     val lp = LinearLayout.LayoutParams(w, heightPx)
                     lp.setMargins(marginPx, 0, marginPx, 0)
                     layoutParams = lp
+                    // The row reads as one "Page X of N"; single dots say nothing.
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     background =
                         GradientDrawable().apply {
                             shape = GradientDrawable.RECTANGLE
@@ -276,7 +829,7 @@ class OnboardingActivity : AppActivity() {
             dots.add(dot)
             binding.dotsContainer.addView(dot)
         }
-        updateDots(0)
+        updateDots(selected)
     }
 
     private fun updateDots(selected: Int) {
@@ -286,6 +839,8 @@ class OnboardingActivity : AppActivity() {
         val dotWidth = dpToPx(8)
         val heightPx = dpToPx(8)
         val cornerPx = dpToPx(4).toFloat()
+        val duration = ShizukuSettings.scaledAnimationDuration(260)
+        binding.dotsContainer.contentDescription = getString(R.string.onboarding_v2_page_position, selected + 1, pages.size)
 
         dots.forEachIndexed { i, dot ->
             val isSelected = i == selected
@@ -301,10 +856,12 @@ class OnboardingActivity : AppActivity() {
 
             (dot.tag as? ValueAnimator)?.cancel()
 
-            if (currentWidth != targetWidth) {
+            if (currentWidth != targetWidth && duration <= 0L) {
+                dot.layoutParams = (dot.layoutParams as LinearLayout.LayoutParams).also { it.width = targetWidth }
+            } else if (currentWidth != targetWidth) {
                 val anim =
                     ValueAnimator.ofInt(currentWidth, targetWidth).apply {
-                        duration = 260
+                        this.duration = duration
                         interpolator = FastOutSlowInInterpolator()
                         addUpdateListener { va ->
                             val w = va.animatedValue as Int
@@ -322,51 +879,16 @@ class OnboardingActivity : AppActivity() {
     }
 
     private fun updateButtons(position: Int) {
-        binding.btnSkip.visibility = if (position < pages.size - 1) View.VISIBLE else View.INVISIBLE
+        // The setup page has its own "later" button; a global Skip beside it also skipped the Doctor choice.
+        val canSkip = position < pages.size - 1 && pages.getOrNull(position) != PageType.SETUP
+        binding.btnSkip.visibility = if (canSkip) View.VISIBLE else View.INVISIBLE
         binding.btnNext.text =
-            if (position < pages.size - 1) {
-                getString(R.string.onboarding_next)
-            } else {
-                getString(R.string.onboarding_get_started)
+            when {
+                position < pages.size - 1 -> getString(R.string.onboarding_next)
+                // The single What's New page: one button, named for where it goes.
+                pages.size == 1 -> getString(R.string.onboarding_returning_action_jump)
+                else -> getString(R.string.onboarding_get_started)
             }
-    }
-
-    private fun animateSwipeIcons() {
-        val iconRight = swipeIconRight ?: return
-        val iconLeft = swipeIconLeft ?: return
-        val shift = dpToPx(22).toFloat()
-
-        iconRight.translationX = 0f
-        iconRight
-            .animate()
-            .translationX(shift)
-            .setDuration(ShizukuSettings.scaledAnimationDuration(350))
-            .setInterpolator(af.shizuku.manager.utils.MotionUtils.STANDARD)
-            .withEndAction {
-                iconRight
-                    .animate()
-                    .translationX(0f)
-                    .setDuration(ShizukuSettings.scaledAnimationDuration(250))
-                    .setInterpolator(af.shizuku.manager.utils.MotionUtils.STANDARD)
-                    .start()
-            }.start()
-
-        iconLeft.translationX = 0f
-        iconLeft.postDelayed({
-            iconLeft
-                .animate()
-                .translationX(-shift)
-                .setDuration(ShizukuSettings.scaledAnimationDuration(350))
-                .setInterpolator(af.shizuku.manager.utils.MotionUtils.STANDARD)
-                .withEndAction {
-                    iconLeft
-                        .animate()
-                        .translationX(0f)
-                        .setDuration(ShizukuSettings.scaledAnimationDuration(250))
-                        .setInterpolator(af.shizuku.manager.utils.MotionUtils.STANDARD)
-                        .start()
-                }.start()
-        }, 400)
     }
 
     /**
@@ -407,7 +929,11 @@ class OnboardingActivity : AppActivity() {
             .show()
     }
 
+    private var completed = false
+
     private fun completeOnboarding() {
+        if (completed) return
+        completed = true
         // Restoring was offered on the welcome page; from here on this install's own settings
         // are what the reinstall copy keeps.
         SettingsBackupManager.markRestoreChecked()
@@ -420,9 +946,8 @@ class OnboardingActivity : AppActivity() {
                 af.shizuku.manager.BuildConfig.VERSION_CODE
             }
         ShizukuSettings.setLastSeenOnboardingVersion(currentCode)
-        if (isNewFeaturesOnly) {
-            ShizukuSettings.setLastSeenChangelogVersion(currentCode)
-        }
+        // A new install has nothing to catch up on: What's New starts with the next update.
+        ShizukuSettings.setLastSeenChangelogVersion(currentCode)
         if (isTaskRoot || !isNewFeaturesOnly) {
             startActivity(Intent(this, MainActivity::class.java))
         }
@@ -449,12 +974,7 @@ class OnboardingActivity : AppActivity() {
                 PageType.WELCOME -> OnboardingPageViewHolder.Welcome(PageOnboardingWelcomeBinding.inflate(inflater, parent, false))
                 PageType.WELCOME_RETURNING -> OnboardingPageViewHolder.WelcomeReturning(PageOnboardingWelcomeReturningBinding.inflate(inflater, parent, false))
                 PageType.SETUP -> OnboardingPageViewHolder.Setup(PageOnboardingSetupBinding.inflate(inflater, parent, false))
-                PageType.M3E -> OnboardingPageViewHolder.M3E(PageOnboardingM3eBinding.inflate(inflater, parent, false))
-                PageType.LAYOUT_NAV -> OnboardingPageViewHolder.LayoutNav(PageOnboardingLayoutNavBinding.inflate(inflater, parent, false))
                 PageType.SECURITY_DOCTOR -> OnboardingPageViewHolder.SecurityDoctor(PageOnboardingSecurityDoctorBinding.inflate(inflater, parent, false))
-                PageType.SWIPE -> OnboardingPageViewHolder.Swipe(PageOnboardingSwipeBinding.inflate(inflater, parent, false))
-                PageType.GESTURES -> OnboardingPageViewHolder.Gestures(PageOnboardingGesturesBinding.inflate(inflater, parent, false))
-                PageType.LONG_PRESS -> OnboardingPageViewHolder.LongPress(PageOnboardingLongpressBinding.inflate(inflater, parent, false))
             }
         }
 
@@ -466,19 +986,12 @@ class OnboardingActivity : AppActivity() {
                 is OnboardingPageViewHolder.Welcome -> bindWelcomePage(holder.binding)
                 is OnboardingPageViewHolder.WelcomeReturning -> bindWelcomeReturningPage(holder.binding)
                 is OnboardingPageViewHolder.Setup -> bindSetupPage(holder.binding)
-                is OnboardingPageViewHolder.M3E -> bindM3ePage(holder.binding)
-                is OnboardingPageViewHolder.LayoutNav -> bindLayoutNavPage(holder.binding)
                 is OnboardingPageViewHolder.SecurityDoctor -> bindSecurityDoctorPage(holder.binding)
-                is OnboardingPageViewHolder.Swipe -> {
-                    swipeIconRight = holder.binding.hintIconRight
-                    swipeIconLeft = holder.binding.hintIconLeft
-                }
-                is OnboardingPageViewHolder.Gestures -> Unit
-                is OnboardingPageViewHolder.LongPress -> bindLongPressPage(holder.binding)
             }
         }
 
         private fun bindWelcomePage(binding: PageOnboardingWelcomeBinding) {
+            CardBorder.applyAll(binding.root)
             binding.cardRestoreBackup.applySpringTouch()
             binding.btnRestoreBackup.applySpringTouch()
             binding.btnPickBackupFile.applySpringTouch()
@@ -487,19 +1000,21 @@ class OnboardingActivity : AppActivity() {
             if (foundBackup != null) {
                 binding.cardRestoreBackup.visibility = View.VISIBLE
                 binding.btnRestoreBackup.setOnClickListener {
-                    try {
-                        val json = foundBackup.readText()
-                        // A copy in public Downloads may have been written by another app: hold
-                        // its privileged settings back so they ask, as for a picked file.
-                        val trusted = UpdateInstaller.isTrustedBackupLocation(this@OnboardingActivity, foundBackup)
-                        if (SettingsBackupManager.importAndCommit(this@OnboardingActivity, json, trustPrivileged = trusted)) {
-                            onBackupRestored(foundBackup)
-                        } else {
-                            Toast.makeText(this@OnboardingActivity, getString(R.string.restore_failed_generic, "Invalid backup format"), Toast.LENGTH_SHORT).show()
+                    lifecycleScope.launch {
+                        try {
+                            val json = withContext(Dispatchers.IO) { foundBackup.readText() }
+                            // A copy in public Downloads may have been written by another app: hold
+                            // its privileged settings back so they ask, as for a picked file.
+                            val trusted = UpdateInstaller.isTrustedBackupLocation(this@OnboardingActivity, foundBackup)
+                            if (SettingsBackupManager.importAndCommit(this@OnboardingActivity, json, trustPrivileged = trusted)) {
+                                onBackupRestored(foundBackup)
+                            } else {
+                                Toast.makeText(this@OnboardingActivity, getString(R.string.restore_failed_generic, getString(R.string.onboarding_restore_invalid)), Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (e: Exception) {
+                            Timber.e(e, "Failed to restore found backup during onboarding")
+                            Toast.makeText(this@OnboardingActivity, getString(R.string.restore_failed_generic, e.localizedMessage ?: ""), Toast.LENGTH_SHORT).show()
                         }
-                    } catch (e: Exception) {
-                        Timber.e(e, "Failed to restore found backup during onboarding")
-                        Toast.makeText(this@OnboardingActivity, getString(R.string.restore_failed_generic, e.localizedMessage ?: ""), Toast.LENGTH_SHORT).show()
                     }
                 }
             } else {
@@ -516,6 +1031,7 @@ class OnboardingActivity : AppActivity() {
         }
 
         private fun bindWelcomeReturningPage(binding: PageOnboardingWelcomeReturningBinding) {
+            CardBorder.applyAll(binding.root)
             binding.heroIcon.applySpringTouch()
             binding.cardFeatM3e.applySpringTouch()
             binding.cardFeatLayoutNav.applySpringTouch()
@@ -528,100 +1044,70 @@ class OnboardingActivity : AppActivity() {
                 HapticUtils.tap(it)
                 completeOnboarding()
             }
+            // The bottom bar already has this button when this is the only page.
+            binding.btnJumpToApp.visibility = if (pages.size == 1) View.GONE else View.VISIBLE
+
+            // Each card opens the settings group it talks about (scrolled to and highlighted).
+            fun openSettingsSection(key: String) {
+                try {
+                    startActivity(
+                        Intent(this@OnboardingActivity, af.shizuku.manager.settings.SettingsActivity::class.java)
+                            .putExtra("highlight_key", key),
+                    )
+                } catch (_: Exception) {
+                }
+            }
 
             binding.cardFeatM3e.setOnClickListener {
                 HapticUtils.segmentTick(it)
-                val idx = pages.indexOf(PageType.M3E)
-                if (idx >= 0) this@OnboardingActivity.binding.pager.currentItem = idx
+                openSettingsSection("category_shape_style")
             }
 
             binding.cardFeatLayoutNav.setOnClickListener {
                 HapticUtils.segmentTick(it)
-                val idx = pages.indexOf(PageType.LAYOUT_NAV)
-                if (idx >= 0) this@OnboardingActivity.binding.pager.currentItem = idx
+                openSettingsSection("category_floating_nav")
             }
 
             binding.cardFeatGestures.setOnClickListener {
                 HapticUtils.segmentTick(it)
-                val idx = pages.indexOf(PageType.GESTURES)
-                if (idx >= 0) this@OnboardingActivity.binding.pager.currentItem = idx
+                openSettingsSection("category_app_interactions")
             }
 
             binding.cardFeatDoctor.setOnClickListener {
                 HapticUtils.segmentTick(it)
-                val idx = pages.indexOf(PageType.SECURITY_DOCTOR)
-                if (idx >= 0) this@OnboardingActivity.binding.pager.currentItem = idx
+                try {
+                    startActivity(Intent(this@OnboardingActivity, af.shizuku.manager.settings.ServiceDoctorActivity::class.java))
+                } catch (_: Exception) {
+                }
             }
 
             binding.cardFeatWireless.setOnClickListener {
                 HapticUtils.segmentTick(it)
-                val idx = pages.indexOf(PageType.SETUP)
-                if (idx >= 0) {
-                    this@OnboardingActivity.binding.pager.currentItem = idx
-                } else {
-                    try {
-                        startActivity(Intent(this@OnboardingActivity, AdbPairingTutorialActivity::class.java))
-                    } catch (_: Exception) {
-                    }
+                try {
+                    startActivity(Intent(this@OnboardingActivity, AdbPairingTutorialActivity::class.java))
+                } catch (_: Exception) {
                 }
             }
         }
 
         private fun bindSetupPage(binding: PageOnboardingSetupBinding) {
             setupStatusRunning = binding.statusRunning
+            setupPage = binding
+            renderedUi = null
+            CardBorder.applyAll(binding.root)
 
-            // Show/hide method cards based on device
-            val showWadb =
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ||
-                    EnvironmentUtils.isTelevision() ||
-                    EnvironmentUtils.getAdbTcpPort() > 0
-            val showRoot = EnvironmentUtils.isRooted()
-
-            binding.cardWadb.visibility = if (showWadb) View.VISIBLE else View.GONE
-            binding.cardRoot.visibility = if (showRoot) View.VISIBLE else View.GONE
-
-            // Wireless ADB buttons
-            if (showWadb) {
-                if (EnvironmentUtils.isTlsSupported()) {
-                    binding.btnWadbPair.visibility = View.VISIBLE
-                    binding.btnWadbPair.setOnClickListener { onPairClicked() }
-                }
-
-                binding.btnWadbGuide.setOnClickListener {
-                    af.shizuku.manager.knowledgebase.KnowledgebaseHelper.show(
-                        this@OnboardingActivity,
-                        af.shizuku.manager.knowledgebase.KnowledgebaseRegistry.TOPIC_WIRELESS_ADB,
-                    )
-                }
-                binding.btnWadbStart.setOnClickListener {
-                    StartWirelessAdbViewHolder.start(this@OnboardingActivity, lifecycleScope)
-                }
-            }
-
-            // Root button
-            if (showRoot) {
-                binding.btnRootStart.setOnClickListener {
-                    startActivity(
-                        Intent(this@OnboardingActivity, StarterActivity::class.java).apply {
-                            putExtra(StarterActivity.EXTRA_IS_ROOT, true)
-                        },
-                    )
-                }
-            }
-
-            // PC/ADB button
-            binding.btnAdbCommand.setOnClickListener {
-                showAdbCommandDialog()
-            }
+            binding.btnWadbGuide.setOnClickListener { openGuide() }
+            binding.btnRootStart.setOnClickListener { startWithRoot() }
+            binding.btnAdbCommand.setOnClickListener { showAdbCommandDialog() }
 
             // Interactive touch springs
-            binding.cardWadb.applySpringTouch()
-            binding.btnWadbStart.applySpringTouch()
-            binding.btnWadbPair.applySpringTouch()
+            binding.btnStatePrimary.applySpringTouch()
+            binding.btnStateSecondary.applySpringTouch()
+            binding.btnStateTertiary.applySpringTouch()
+            binding.btnWadbPrimary.applySpringTouch()
+            binding.btnWadbSecondary.applySpringTouch()
             binding.btnWadbGuide.applySpringTouch()
-            binding.cardRoot.applySpringTouch()
             binding.btnRootStart.applySpringTouch()
-            binding.cardAdb.applySpringTouch()
             binding.btnAdbCommand.applySpringTouch()
             binding.btnSetupLater.applySpringTouch()
 
@@ -637,196 +1123,159 @@ class OnboardingActivity : AppActivity() {
             updateSetupPageState(ShizukuStateMachine.get())
         }
 
-        private fun bindM3ePage(binding: PageOnboardingM3eBinding) {
-            val currentStyle = ShizukuSettings.getIconStyle()
-            when (currentStyle) {
-                "filled" -> binding.toggleGroupIconStyle.check(R.id.btn_icon_filled)
-                "outlined" -> binding.toggleGroupIconStyle.check(R.id.btn_icon_outlined)
-                else -> binding.toggleGroupIconStyle.check(R.id.btn_icon_twotone)
-            }
-            binding.toggleGroupIconStyle.addOnButtonCheckedListener { group, checkedId, isChecked ->
-                if (isChecked) {
-                    HapticUtils.segmentTick(group)
-                    val style =
-                        when (checkedId) {
-                            R.id.btn_icon_filled -> "filled"
-                            R.id.btn_icon_outlined -> "outlined"
-                            else -> "twotone"
-                        }
-                    ShizukuSettings
-                        .getPreferences()
-                        ?.edit()
-                        ?.putString(ShizukuSettings.Keys.KEY_ICON_STYLE, style)
-                        ?.apply()
-                }
-            }
-
-            binding.switchAmoledPlus.apply {
-                isChecked = ShizukuSettings.isAmoledPlusEnabled()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    val editor = ShizukuSettings.getPreferences()?.edit()
-                    editor?.putBoolean(ShizukuSettings.Keys.KEY_AMOLED_PLUS, checked)
-                    if (checked) {
-                        editor?.putBoolean(ShizukuSettings.Keys.KEY_BLACK_NIGHT_THEME, true)
-                    }
-                    editor?.apply()
-                }
-            }
-
-            binding.switchExpressiveAnimations.apply {
-                isChecked = ShizukuSettings.isExpressiveAnimationsEnabled()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings
-                        .getPreferences()
-                        ?.edit()
-                        ?.putBoolean(ShizukuSettings.Keys.KEY_EXPRESSIVE_ANIMATIONS, checked)
-                        ?.apply()
-                }
-            }
-        }
-
-        private fun bindLayoutNavPage(binding: PageOnboardingLayoutNavBinding) {
-            binding.switchFloatingNav.apply {
-                isChecked = ShizukuSettings.isFloatingNavBarEnabled()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings.setFloatingNavBarEnabled(checked)
-                }
-            }
-
-            binding.switchActivityLogHome.apply {
-                isChecked =
-                    ShizukuSettings.getPreferences()?.getBoolean(
-                        ShizukuSettings.Keys.KEY_SHOW_ACTIVITY_LOG_HOME,
-                        false,
-                    ) ?: false
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings
-                        .getPreferences()
-                        ?.edit()
-                        ?.putBoolean(ShizukuSettings.Keys.KEY_SHOW_ACTIVITY_LOG_HOME, checked)
-                        ?.apply()
-                }
-            }
-
-            binding.cardPreviewHome.applySpringTouch()
-            binding.btnPreviewDrag.setOnClickListener {
-                HapticUtils.gestureStart(it)
-                binding.cardPreviewHome
-                    .animate()
-                    .translationY(-16f)
-                    .scaleX(1.02f)
-                    .scaleY(1.02f)
-                    .setDuration(150)
-                    .withEndAction {
-                        binding.cardPreviewHome
-                            .animate()
-                            .translationY(0f)
-                            .scaleX(1f)
-                            .scaleY(1f)
-                            .setDuration(200)
-                            .start()
-                    }.start()
-            }
-        }
-
         private fun bindSecurityDoctorPage(binding: PageOnboardingSecurityDoctorBinding) {
-            val currentMode = NetworkTrust.mode()
-            binding.switchNetworkGuard.apply {
-                isChecked = currentMode != NetworkTrust.MODE_OFF
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    val mode = if (checked) NetworkTrust.MODE_OPEN else NetworkTrust.MODE_OFF
-                    ShizukuSettings
-                        .getPreferences()
-                        ?.edit()
-                        ?.putString(NetworkTrust.KEY_MODE, mode)
-                        ?.putBoolean(NetworkTrust.KEY_AUTO_CLOSE, checked)
-                        ?.apply()
+            CardBorder.applyAll(binding.root)
+            binding.previewNotificationApp.text =
+                getString(R.string.onboarding_v2_preview_notification_header, getString(R.string.app_name))
+
+            // The whole row is the switch, for touch and for screen readers.
+            fun linkRow(
+                row: View,
+                switch: CompoundButton,
+            ) {
+                row.setOnClickListener { switch.toggle() }
+                ViewCompat.setAccessibilityDelegate(
+                    row,
+                    object : AccessibilityDelegateCompat() {
+                        override fun onInitializeAccessibilityNodeInfo(
+                            host: View,
+                            info: AccessibilityNodeInfoCompat,
+                        ) {
+                            super.onInitializeAccessibilityNodeInfo(host, info)
+                            info.className = android.widget.Switch::class.java.name
+                            info.isCheckable = true
+                            info.isChecked = switch.isChecked
+                        }
+                    },
+                )
+            }
+            linkRow(binding.rowNetworkGuard, binding.switchNetworkGuard)
+            linkRow(binding.rowWatchdog, binding.switchWatchdog)
+
+            // Four labels side by side don't fit at very large font sizes: stack them.
+            if (resources.configuration.fontScale >= 1.6f) {
+                binding.assistantLevelGroup.orientation = LinearLayout.VERTICAL
+                for (i in 0 until binding.assistantLevelGroup.childCount) {
+                    val button = binding.assistantLevelGroup.getChildAt(i)
+                    button.layoutParams =
+                        (button.layoutParams as LinearLayout.LayoutParams).also {
+                            it.width = ViewGroup.LayoutParams.MATCH_PARENT
+                            it.weight = 0f
+                        }
+                    (button as? MaterialButton)?.maxLines = 2
                 }
             }
-
-            binding.switchWatchdog.apply {
-                isChecked = ShizukuSettings.getWatchdog()
-                setOnCheckedChangeListener { view, checked ->
+            val networkListener =
+                CompoundButton.OnCheckedChangeListener { view, checked ->
+                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
+                    val edit = ShizukuSettings.getPreferences()?.edit() ?: return@OnCheckedChangeListener
+                    // Turning it on must not replace a mode the user already chose (trusted networks).
+                    if (!checked) {
+                        edit.putString(NetworkTrust.KEY_MODE, NetworkTrust.MODE_OFF)
+                    } else if (NetworkTrust.mode() == NetworkTrust.MODE_OFF) {
+                        edit.putString(NetworkTrust.KEY_MODE, NetworkTrust.MODE_OPEN)
+                    }
+                    edit.putBoolean(NetworkTrust.KEY_AUTO_CLOSE, checked).apply()
+                }
+            val watchdogListener =
+                CompoundButton.OnCheckedChangeListener { view, checked ->
                     if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
                     ShizukuSettings.setWatchdog(this@OnboardingActivity, checked)
                 }
-            }
-        }
 
-        private fun bindLongPressPage(binding: PageOnboardingLongpressBinding) {
-            binding.switchOpenApp.apply {
-                isChecked = ShizukuSettings.getLongPressOpenApp()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings
-                        .getPreferences()
-                        ?.edit()
-                        ?.putBoolean(ShizukuSettings.Keys.KEY_LP_OPEN_APP, checked)
-                        ?.apply()
-                }
+            // Show what is stored without firing the listeners (they would write it back).
+            fun syncSwitches() {
+                binding.switchNetworkGuard.setOnCheckedChangeListener(null)
+                binding.switchNetworkGuard.isChecked = NetworkTrust.mode() != NetworkTrust.MODE_OFF
+                binding.switchNetworkGuard.setOnCheckedChangeListener(networkListener)
+                binding.switchWatchdog.setOnCheckedChangeListener(null)
+                // A new install's Watchdog turns on with its first server start, so show that.
+                binding.switchWatchdog.isChecked = ShizukuSettings.getWatchdog() || ShizukuSettings.isWatchdogDefaultPending()
+                binding.switchWatchdog.setOnCheckedChangeListener(watchdogListener)
             }
-            binding.switchAppInfo.apply {
-                isChecked = ShizukuSettings.getLongPressAppInfo()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings
-                        .getPreferences()
-                        ?.edit()
-                        ?.putBoolean(ShizukuSettings.Keys.KEY_LP_APP_INFO, checked)
-                        ?.apply()
+            syncSwitches()
+
+            val prefs = ShizukuSettings.getPreferences()
+            val levelButtons =
+                mapOf(
+                    AssistantLevel.OFF to binding.assistantOff,
+                    AssistantLevel.QUIET to binding.assistantQuiet,
+                    AssistantLevel.BALANCED to binding.assistantBalanced,
+                    AssistantLevel.ACTIVE to binding.assistantActive,
+                )
+            val levelDescs =
+                mapOf(
+                    AssistantLevel.OFF to R.string.onboarding_assistant_desc_off,
+                    AssistantLevel.QUIET to R.string.onboarding_assistant_desc_quiet,
+                    AssistantLevel.BALANCED to R.string.onboarding_assistant_desc_balanced,
+                    AssistantLevel.ACTIVE to R.string.onboarding_assistant_desc_active,
+                )
+
+            // A stand-in for what each level shows; nothing in it is live.
+            fun showPreview(
+                level: AssistantLevel,
+                animate: Boolean,
+            ) {
+                val preview = binding.assistantPreview
+                val applyLevel = {
+                    binding.previewOff.isVisible = level == AssistantLevel.OFF
+                    binding.previewChip.isVisible = level == AssistantLevel.QUIET
+                    binding.previewFixCard.isVisible = level == AssistantLevel.BALANCED || level == AssistantLevel.ACTIVE
+                    binding.previewNotification.isVisible = level == AssistantLevel.ACTIVE
+                    binding.assistantPreviewCard.contentDescription =
+                        getString(
+                            when (level) {
+                                AssistantLevel.OFF -> R.string.onboarding_v2_preview_a11y_off
+                                AssistantLevel.QUIET -> R.string.onboarding_v2_preview_a11y_quiet
+                                AssistantLevel.ACTIVE -> R.string.onboarding_v2_preview_a11y_active
+                                else -> R.string.onboarding_v2_preview_a11y_balanced
+                            },
+                        )
                 }
-            }
-            binding.switchTogglePermission.apply {
-                isChecked = ShizukuSettings.getLongPressTogglePermission()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings
-                        .getPreferences()
-                        ?.edit()
-                        ?.putBoolean(ShizukuSettings.Keys.KEY_LP_TOGGLE_PERMISSION, checked)
-                        ?.apply()
+                // A cancelled fade skips its end action; the new one below applies this level.
+                preview.animate().cancel()
+                val duration = ShizukuSettings.scaledAnimationDuration(200)
+                if (!animate || duration <= 0L) {
+                    applyLevel()
+                    preview.alpha = 1f
+                    preview.translationY = 0f
+                    return
                 }
+                val shift = dpToPx(8).toFloat()
+                preview
+                    .animate()
+                    .alpha(0f)
+                    .translationY(-shift)
+                    .setDuration(duration / 2)
+                    .setInterpolator(FastOutSlowInInterpolator())
+                    .withEndAction {
+                        applyLevel()
+                        preview.translationY = shift
+                        preview
+                            .animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setDuration(duration / 2)
+                            .setInterpolator(FastOutSlowInInterpolator())
+                            .start()
+                    }.start()
             }
-            binding.switchHideFromList.apply {
-                isChecked = ShizukuSettings.getLongPressHideFromList()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings
-                        .getPreferences()
-                        ?.edit()
-                        ?.putBoolean(ShizukuSettings.Keys.KEY_LP_HIDE_FROM_LIST, checked)
-                        ?.apply()
-                }
-            }
-            binding.switchDhizuku.apply {
-                isChecked = ShizukuSettings.isDhizukuModeEnabled()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings.setDhizukuModeEnabled(checked)
-                }
-            }
-            binding.switchEnhancedApi.apply {
-                isChecked = ShizukuSettings.isCustomApiEnabled()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings.setCustomApiEnabled(checked)
-                }
-            }
-            binding.switchThemedIcon.apply {
-                isChecked = ShizukuSettings.isThemedIconWanted()
-                setOnCheckedChangeListener { view, checked ->
-                    if (checked) HapticUtils.toggleOn(view) else HapticUtils.toggleOff(view)
-                    ShizukuSettings.setThemedIconWanted(checked)
-                }
-            }
-            binding.btnThemedIconSettings.setOnClickListener {
-                af.shizuku.manager.utils.SettingsPage.ThemedIcons
-                    .launch(this@OnboardingActivity)
+
+            // Someone who set the switches one by one keeps them until they pick a level here.
+            val startLevel = AssistantLevel.current(prefs).takeIf { it != AssistantLevel.CUSTOM } ?: AssistantLevel.BALANCED
+            binding.assistantLevelDesc.setText(levelDescs.getValue(startLevel))
+            showPreview(startLevel, animate = false)
+            if (AssistantLevel.current(prefs) != AssistantLevel.CUSTOM) levelButtons.getValue(startLevel).isChecked = true
+            binding.assistantLevelGroup.addOnButtonCheckedListener { group, id, checked ->
+                if (!checked) return@addOnButtonCheckedListener
+                val level = levelButtons.entries.first { it.value.id == id }.key
+                HapticUtils.segmentTick(group)
+                // Announce the new level's description, not the first fill on bind.
+                ViewCompat.setAccessibilityLiveRegion(binding.assistantLevelDesc, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+                level.apply(prefs)
+                binding.assistantLevelDesc.setText(levelDescs.getValue(level))
+                showPreview(level, animate = true)
+                syncSwitches()
             }
         }
     }
@@ -846,32 +1295,13 @@ class OnboardingActivity : AppActivity() {
             val binding: PageOnboardingSetupBinding,
         ) : OnboardingPageViewHolder(binding.root)
 
-        class M3E(
-            val binding: PageOnboardingM3eBinding,
-        ) : OnboardingPageViewHolder(binding.root)
-
-        class LayoutNav(
-            val binding: PageOnboardingLayoutNavBinding,
-        ) : OnboardingPageViewHolder(binding.root)
-
         class SecurityDoctor(
             val binding: PageOnboardingSecurityDoctorBinding,
-        ) : OnboardingPageViewHolder(binding.root)
-
-        class Swipe(
-            val binding: PageOnboardingSwipeBinding,
-        ) : OnboardingPageViewHolder(binding.root)
-
-        class Gestures(
-            val binding: PageOnboardingGesturesBinding,
-        ) : OnboardingPageViewHolder(binding.root)
-
-        class LongPress(
-            val binding: PageOnboardingLongpressBinding,
         ) : OnboardingPageViewHolder(binding.root)
     }
 
     private fun onPairClicked() {
+        startPending = false
         if (EnvironmentUtils.isTelevision()) {
             showAccessibilityDialog()
             return

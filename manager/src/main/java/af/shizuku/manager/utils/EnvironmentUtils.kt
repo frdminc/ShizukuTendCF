@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemProperties
 import android.provider.Settings
+import rikka.shizuku.Shizuku
 
 private val appContext: Context
     get() =
@@ -87,9 +88,36 @@ object EnvironmentUtils {
     @Volatile
     private var isRootedCached: Boolean? = null
 
+    @Volatile
+    private var rootCheckedAtMs = 0L
+
+    @Volatile
+    private var rootRefreshRunning = false
+
+    /** True while the running server is uid 0, which is how a temporary root shows up. */
+    @Volatile
+    private var serverIsRoot = false
+
+    // Temporary root (exploit-based, common on recent Samsung builds) can appear or vanish while
+    // the app is open, and often leaves no `su` binary at all. So the su result is re-checked
+    // now and then instead of cached forever, and the running server's uid counts too.
+    private const val ROOT_RECHECK_MS = 30_000L
+
     init {
         // Still prewarm in background to avoid any potential main thread hit during class load
         startRootCheck()
+        runCatching {
+            Shizuku.addBinderReceivedListenerSticky {
+                Thread({
+                    serverIsRoot = runCatching { Shizuku.getUid() == 0 }.getOrDefault(false)
+                    refreshRootNow()
+                }, "root-uid-check").apply { isDaemon = true }.start()
+            }
+            Shizuku.addBinderDeadListener {
+                serverIsRoot = false
+                refreshRootNow()
+            }
+        }
     }
 
     /** Kick off an early root-availability check. Safe to call multiple times. */
@@ -97,24 +125,36 @@ object EnvironmentUtils {
         if (isRootedCached == null) startRootCheck()
     }
 
+    private fun refreshRootNow() {
+        startRootCheck()
+    }
+
     private fun startRootCheck() {
-        if (isRootedCached != null) return
+        if (rootRefreshRunning) return
+        rootRefreshRunning = true
         val t =
             Thread({
-                if (isRootedCached == null) {
+                try {
                     isRootedCached =
                         try {
                             checkSuExists()
                         } catch (_: Exception) {
                             false
                         }
+                    rootCheckedAtMs = android.os.SystemClock.elapsedRealtime()
+                } finally {
+                    rootRefreshRunning = false
                 }
             }, "root-check")
         t.isDaemon = true
         t.start()
     }
 
-    /** Returns the cached root-check result, or computes it synchronously if not yet available. */
+    /**
+     * Whether a usable `su` binary exists (root that survives a reboot). The cached result is
+     * refreshed in the background once it is older than 30 s; it is computed synchronously only
+     * the first time.
+     */
     fun isRooted(): Boolean {
         var result = isRootedCached
         if (result == null) {
@@ -125,9 +165,19 @@ object EnvironmentUtils {
                     false
                 }
             isRootedCached = result
+            rootCheckedAtMs = android.os.SystemClock.elapsedRealtime()
+        } else if (android.os.SystemClock.elapsedRealtime() - rootCheckedAtMs > ROOT_RECHECK_MS) {
+            startRootCheck()
         }
         return result
     }
+
+    /**
+     * Whether root is reachable right now, whether it is permanent (an `su` binary) or temporary
+     * (the running server is uid 0). Use this to decide if a root-only feature can work; use
+     * [isRooted] when the answer must also hold after a reboot.
+     */
+    fun isRootAvailableNow(): Boolean = serverIsRoot || isRooted()
 
     /**
      * Locates a usable `su` binary path across custom user settings, standard PATH, and modern
@@ -135,23 +185,43 @@ object EnvironmentUtils {
      * libsu's default `Shell.getShell()` cannot find `su` in the standard environment PATH.
      */
     @JvmStatic
-    fun findSuBinary(): String? {
-        runCatching {
-            val custom = ShizukuSettings.getPreferences().getString("custom_su_path", null)?.trim()
-            if (!custom.isNullOrEmpty()) {
-                val customFile = java.io.File(custom)
-                if (customFile.exists()) return customFile.absolutePath
-            }
-        }
-        val paths = System.getenv("PATH")?.split(":")?.toMutableList() ?: mutableListOf()
-        paths.addAll(
+    fun findSuBinary(): String? = findSuBinaries().firstOrNull()
+
+    /**
+     * Every `su` worth trying, best first: the user's custom path, then root managers' own
+     * locations, then PATH. PATH can't go first: it lists /product/bin before /system/bin, and
+     * some OEM builds (Moto, #669) ship a /product/bin/su that apps can't run, which hid
+     * Magisk's su completely. Ones we can execute come before ones that merely exist.
+     */
+    fun findSuBinaries(): List<String> {
+        val custom =
+            runCatching {
+                ShizukuSettings
+                    .getPreferences()
+                    .getString("custom_su_path", null)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && java.io.File(it).exists() }
+                    ?.let { java.io.File(it).absolutePath }
+            }.getOrNull()
+        return (listOfNotNull(custom) + findStandardSuBinaries()).distinct()
+    }
+
+    private fun findStandardSuBinaries(): List<String> {
+        val dirs = mutableListOf<String>()
+        dirs.addAll(
             listOf(
                 "/data/adb/ksu/bin",
                 "/data/adb/ap/bin",
                 "/data/adb/magisk",
+                "/debug_ramdisk",
                 "/sbin",
                 "/system/bin",
                 "/system/xbin",
+            ),
+        )
+        System.getenv("PATH")?.split(":")?.let { dirs.addAll(it) }
+        dirs.addAll(
+            listOf(
                 "/data/local/xbin",
                 "/data/local/bin",
                 "/system/sd/xbin",
@@ -159,11 +229,15 @@ object EnvironmentUtils {
                 "/data/local",
             ),
         )
-        for (path in paths) {
-            val file = java.io.File(path, "su")
-            if (file.exists()) return file.absolutePath
-        }
-        return null
+        val found =
+            dirs
+                .filter { it.isNotBlank() }
+                .map { java.io.File(it, "su") }
+                .filter { runCatching { it.exists() }.getOrDefault(false) }
+                .map { it.absolutePath }
+                .distinct()
+        val (runnable, rest) = found.partition { runCatching { java.io.File(it).canExecute() }.getOrDefault(false) }
+        return runnable + rest
     }
 
     private fun checkSuExists(): Boolean = findSuBinary() != null

@@ -102,7 +102,8 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
         val (readSide, writeSide) = ParcelFileDescriptor.createPipe()
         Thread {
             try {
-                val proc = Runtime.getRuntime().exec(args)
+                // Nobody reads stderr; an undrained pipe past ~64KB would hang the child and the reader.
+                val proc = ProcessBuilder(*args).redirectError(ProcessBuilder.Redirect.to(java.io.File("/dev/null"))).start()
                 try {
                     proc.inputStream.use { src ->
                         ParcelFileDescriptor.AutoCloseOutputStream(writeSide).use { dst ->
@@ -121,7 +122,8 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
     } catch (_: Exception) { null }
 
     private fun pipeFrom(pfd: ParcelFileDescriptor, vararg args: String): Boolean = try {
-        val proc = ProcessBuilder(*args).start()
+        val proc = ProcessBuilder(*args)
+            .redirectOutput(ProcessBuilder.Redirect.to(java.io.File("/dev/null"))).redirectError(ProcessBuilder.Redirect.to(java.io.File("/dev/null"))).start()
         Thread {
             try {
                 ParcelFileDescriptor.AutoCloseInputStream(pfd).use { src ->
@@ -145,6 +147,7 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
     // IPackageManager.deletePackageAsUser with DELETE_KEEP_DATA=1 flag.
     // Primary path for uninstalling during APK patching without wiping app data.
     private fun uninstallKeepData(packageName: String): Boolean {
+        if (BootCriticalPackages.refuse(TAG, "uninstallKeepData", packageName, 0)) return false
         try {
             val pm = packageManagerService() ?: error("no package service")
             val latch = CountDownLatch(1)

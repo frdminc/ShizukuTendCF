@@ -83,6 +83,7 @@ public class ShizukuSettings {
         public static final String KEY_OVERLAY_MANAGER_PLUS_ENABLED = "overlay_manager_plus_enabled";
         public static final String KEY_NETWORK_GOVERNOR_PLUS_ENABLED = "network_governor_plus_enabled";
         public static final String KEY_ACTIVITY_MANAGER_PLUS_ENABLED = "activity_manager_plus_enabled";
+        public static final String KEY_TASK_MANAGER_PLUS_ENABLED = "task_manager_plus_enabled";
         public static final String KEY_STATUS_BAR_GOVERNOR_PLUS_ENABLED = "status_bar_governor_plus_enabled";
         public static final String KEY_PACKAGE_GOVERNOR_PLUS_ENABLED = "package_governor_plus_enabled";
         public static final String KEY_DISPLAY_TUNER_PLUS_ENABLED = "display_tuner_plus_enabled";
@@ -91,6 +92,8 @@ public class ShizukuSettings {
         public static final String KEY_UNRESTRICTED_PERSONAL_DATA = "unrestricted_personal_data_enabled";
         public static final String KEY_SPOOF_DEVICE_ENABLED = "spoof_device_enabled";
         public static final String KEY_SPOOF_TARGET = "spoof_target";
+        public static final String KEY_PLUS_LOG_ACCESS = "plus_log_access";
+        public static final String KEY_PLUS_LOG_SHOW_COMMANDS = "plus_log_show_commands";
         public static final String KEY_VECTOR_ENABLED = "vector_enabled";
         public static final String KEY_HIDE_DISABLED_PLUS_FEATURES = "hide_disabled_plus_features";
 
@@ -115,6 +118,7 @@ public class ShizukuSettings {
         public static final String KEY_HIDE_BACKUP_SETTINGS = "hide_backup_settings";
         public static final String KEY_CUSTOM_APP_LABEL = "custom_app_label";
         public static final String KEY_ON_DEVICE_ADB_TCP = "on_device_adb_tcp";
+        public static final String KEY_ADB_AUTH_TIMEOUT = "adb_auth_timeout";
         public static final String KEY_FORCE_START_WADB = "force_start_wadb";
         public static final String KEY_USB_PHONE_SWITCH_NOTIFY = "usb_phone_switch_notify";
         public static final String KEY_SU_BRIDGE_ENABLED = "su_bridge_enabled";
@@ -167,8 +171,11 @@ public class ShizukuSettings {
         public static final String KEY_ANIMATION_INTENSITY = "animation_intensity";
         public static final String KEY_EDGE_TO_EDGE = "edge_to_edge_enabled";
         public static final String KEY_BLUR_UI = "blur_ui_enabled";
+        public static final String KEY_EXPRESSIVE_DIALOGS = "expressive_dialogs";
         public static final String KEY_ONEUI_THEME = "oneui_theme_enabled";
         public static final String KEY_ONE_HANDED_MODE = "one_handed_mode";
+        public static final String KEY_APPS_CONTROLS_BOTTOM = "apps_controls_bottom";
+        public static final String KEY_APPS_DOCK_STYLE = "apps_dock_style";
         public static final String KEY_BOLD_TYPOGRAPHY = "bold_typography";
         public static final String KEY_EXPANDED_HEADERS = "expanded_headers_enabled";
         public static final String KEY_CORNER_ROUNDING_OVERRIDE = "corner_rounding_override";
@@ -181,6 +188,7 @@ public class ShizukuSettings {
         public static final String KEY_DOCTOR_ADAPTIVE_AUTO_HEAL = "doctor_adaptive_auto_heal";
         public static final String KEY_DOCTOR_HEAL_PAIRING_HELPER = "doctor_heal_pairing_helper";
         public static final String KEY_WATCHDOG_AUTO_RESTART = "watchdog_auto_restart";
+        public static final String KEY_AUTO_RESTART_AFTER_UPDATE = "auto_restart_after_update";
         public static final String KEY_TOASTS_OVER_OTHER_APPS = "toasts_over_other_apps";
         public static final String KEY_PROBLEMS_ON_HOME = "problems_on_home";
         public static final String KEY_DOCTOR_REPORT_FAILED_FIXES = "doctor_report_failed_fixes";
@@ -189,6 +197,7 @@ public class ShizukuSettings {
         public static final String KEY_APP_ICON_ALIAS = "app_icon_alias";
         public static final String KEY_SHOW_HOME_CARDS_OUTLINE = "show_home_cards_outline";
         public static final String KEY_DEV_OPTIONS_UNLOCKED = "dev_options_unlocked";
+        public static final String KEY_SHOW_UNAVAILABLE_SETTINGS = "show_unavailable_settings";
         public static final String KEY_CUSTOM_APP_NAME = "custom_app_name";
         public static final String KEY_CUSTOM_APP_NAME_SEED_CLEARED = "custom_app_name_seed_cleared";
         public static final String KEY_AICORE_A11Y_USER_ENABLED = "aicore_a11y_user_enabled";
@@ -213,9 +222,25 @@ public class ShizukuSettings {
         public static final String KEY_EXPERIMENTAL_COLOR_SCHEMES = "experimental_color_schemes";
         /** Experimental: M3 shared-axis transitions between screens and settings pages (off = Explode / cuts). */
         public static final String KEY_EXPERIMENTAL_SCREEN_TRANSITIONS = "experimental_screen_transitions";
+        public static final String KEY_EXPRESSIVE_CONTROLS_PREVIEW = "expressive_controls_preview";
+        /** Personalization: Material 3 Expressive (springy) vs Standard motion scheme. Default on. */
+        public static final String KEY_EXPRESSIVE_MOTION_SCHEME = "expressive_motion_scheme";
+        /** Personalization: wavy vs flat progress indicators. Default off (flat). */
+        public static final String KEY_WAVY_PROGRESS = "wavy_progress";
+        /** Experimental: dropping a Home card you moved by holding it leaves edit mode again. */
+        public static final String KEY_HOME_QUICK_MOVE = "home_quick_move";
+        /** Whether the terminal export includes the SU Bridge su wrapper (off: rish only). */
+        public static final String KEY_TERMINAL_EXPORT_SU = "terminal_export_su";
+        /** Experimental: smaller titles, tighter padding and buttons on Home cards. */
+        public static final String KEY_HOME_COMPACT_CARDS = "home_compact_cards";
+        public static final String KEY_DHIZUKU_LIMITED_MODE = "dhizuku_limited_mode";
+        /** Experimental: icons of switches that are off (and apps without access) turn greyscale. */
+        public static final String KEY_GRAYSCALE_OFF_ICONS = "grayscale_off_icons";
         public static final String KEY_FLOATING_NAV_LABEL_MODE = "floating_nav_label_mode";
         public static final String KEY_FLOATING_NAV_AUTOHIDE = "floating_nav_autohide";
         public static final String KEY_HIGH_CONTRAST = "high_contrast_mode";
+        public static final String KEY_SETTING_DISABLING_OPTIONAL = "setting_disabling_optional";
+        public static final String KEY_HIDE_TOP_SETTINGS_WITH_NAVBAR = "hide_top_settings_with_navbar";
 
         // Migration (Shizuku+ additions)
         public static final String KEY_MIGRATION_OFFERED = "migration_offered";
@@ -230,6 +255,8 @@ public class ShizukuSettings {
         public static final String KEY_LAST_UPDATE_CHECK = "last_update_check_time";
         public static final String KEY_LAST_CHECK_FAILED = "last_check_failed";
         public static final String KEY_UPDATE_CHANNEL = "update_channel"; // "stable" or "dev"
+        public static final String KEY_UPDATE_CHECK_INTERVAL = "update_check_interval";
+        public static final String KEY_LAST_NOTIFIED_UPDATE_CODE = "last_notified_update_code";
         public static final String KEY_LAST_SEEN_VERSION = "last_seen_version";
         public static final String KEY_LAST_SEEN_CHANGELOG_VERSION = "last_seen_changelog_version";
         public static final String KEY_LAST_SEEN_ONBOARDING_VERSION = "last_seen_onboarding_version";
@@ -426,6 +453,16 @@ public class ShizukuSettings {
         return getPreferences().getBoolean(Keys.KEY_EXPRESSIVE_ANIMATIONS, true);
     }
 
+    /**
+     * Whether Compose/View components use the Expressive MotionScheme. The "Motion style" toggle only
+     * chooses the scheme's character (springy vs standard); it never turns motion on. Animations mode
+     * Off (and animator scale 0, via getAnimationDurationScale) still wins, and Off falls back to Standard.
+     */
+    public static boolean isExpressiveMotionScheme() {
+        return isExpressiveAnimationsEnabled()
+                && getPreferences().getBoolean(Keys.KEY_EXPRESSIVE_MOTION_SCHEME, true);
+    }
+
     public static boolean isHapticFeedbackEnabled() {
         if (isFollowSystemHapticsEnabled() && sContext != null) {
             int systemHaptic = Settings.System.getInt(
@@ -489,6 +526,11 @@ public class ShizukuSettings {
 
     public static boolean isBlurUiEnabled() {
         return getPreferences().getBoolean(Keys.KEY_BLUR_UI, false);
+    }
+
+    /** Alert dialogs use Material 3 Expressive's layout and buttons (the default); off = classic Material 3. */
+    public static boolean isExpressiveDialogsEnabled() {
+        return getPreferences().getBoolean(Keys.KEY_EXPRESSIVE_DIALOGS, true);
     }
 
     public static boolean isAmoledPlusEnabled() {
@@ -1087,6 +1129,11 @@ public class ShizukuSettings {
      * Whether the Watchdog restarts a server that stopped unexpectedly (on by default). Off, it
      * only keeps its status notification up and reports the stop.
      */
+    public static boolean isAutoRestartAfterUpdateEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_AUTO_RESTART_AFTER_UPDATE, false);
+    }
+
     public static boolean isWatchdogAutoRestartEnabled() {
         SharedPreferences p = getPreferences();
         return p == null || p.getBoolean(Keys.KEY_WATCHDOG_AUTO_RESTART, true);
@@ -1175,6 +1222,12 @@ public class ShizukuSettings {
 
     public static void setNumericalPairingKeyboardEnabled(boolean enabled) {
         getPreferences().edit().putBoolean(Keys.KEY_NUMERICAL_PAIRING_KEYBOARD, enabled).apply();
+    }
+
+    /** Developer option: keep settings that don't apply right now visible but greyed out, instead of hiding them. */
+    public static boolean isShowUnavailableSettings() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_SHOW_UNAVAILABLE_SETTINGS, false);
     }
 
     public static boolean isSwipeGesturesEnabled() {
@@ -1467,7 +1520,7 @@ public class ShizukuSettings {
 
     public static boolean isAvfManagerEnabled() {
         SharedPreferences p = getPreferences();
-        return p == null || p.getBoolean(Keys.KEY_AVF_MANAGER_ENABLED, true);
+        return p != null && p.getBoolean(Keys.KEY_AVF_MANAGER_ENABLED, false);
     }
 
     public static boolean isStorageProxyEnabled() {
@@ -1477,12 +1530,12 @@ public class ShizukuSettings {
 
     public static boolean isContinuityBridgeEnabled() {
         SharedPreferences p = getPreferences();
-        return p == null || p.getBoolean(Keys.KEY_CONTINUITY_BRIDGE_ENABLED, true);
+        return p != null && p.getBoolean(Keys.KEY_CONTINUITY_BRIDGE_ENABLED, false);
     }
 
     public static boolean isAICorePlusEnabled() {
         SharedPreferences p = getPreferences();
-        return p == null || p.getBoolean(Keys.KEY_AI_CORE_PLUS_ENABLED, true);
+        return p != null && p.getBoolean(Keys.KEY_AI_CORE_PLUS_ENABLED, false);
     }
 
     /**
@@ -1562,14 +1615,16 @@ public class ShizukuSettings {
         return p != null && p.getBoolean(Keys.KEY_NATIVE_WINDOW_CRAWLER_ENABLED, false);
     }
 
+    // On by default, matching its switch in settings_experimental.xml. Keep the two defaults in
+    // sync: the switch saves its default on first bind, so a mismatch flips the feature silently.
     public static boolean isWindowManagerPlusEnabled() {
         SharedPreferences p = getPreferences();
-        return p == null || p.getBoolean(Keys.KEY_WINDOW_MANAGER_PLUS_ENABLED, true);
+        return p != null && p.getBoolean(Keys.KEY_WINDOW_MANAGER_PLUS_ENABLED, false);
     }
 
     public static boolean isOverlayManagerPlusEnabled() {
         SharedPreferences p = getPreferences();
-        return p == null || p.getBoolean(Keys.KEY_OVERLAY_MANAGER_PLUS_ENABLED, true);
+        return p != null && p.getBoolean(Keys.KEY_OVERLAY_MANAGER_PLUS_ENABLED, false);
     }
 
     public static boolean isNetworkGovernorPlusEnabled() {
@@ -1597,6 +1652,11 @@ public class ShizukuSettings {
         return p == null || p.getBoolean(Keys.KEY_ACTIVITY_MANAGER_PLUS_ENABLED, true);
     }
 
+    public static boolean isTaskManagerPlusEnabled() {
+        SharedPreferences p = getPreferences();
+        return p == null || p.getBoolean(Keys.KEY_TASK_MANAGER_PLUS_ENABLED, true);
+    }
+
     public static boolean isAdbProxyEnabled() {
         SharedPreferences p = getPreferences();
         return p != null && p.getBoolean(Keys.KEY_ADB_PROXY_ENABLED, false);
@@ -1622,6 +1682,53 @@ public class ShizukuSettings {
     }
 
     private static final String KEY_FIREWALL_AUTOMATION_MIGRATED = "firewall_automation_migrated";
+
+    /** Plus APIs still in development, which default off. */
+    public static final String[] IN_DEVELOPMENT_PLUS_KEYS = {
+            Keys.KEY_WINDOW_MANAGER_PLUS_ENABLED,
+            Keys.KEY_OVERLAY_MANAGER_PLUS_ENABLED,
+            Keys.KEY_AI_CORE_PLUS_ENABLED,
+            Keys.KEY_AVF_MANAGER_ENABLED,
+            Keys.KEY_CONTINUITY_BRIDGE_ENABLED};
+
+    /**
+     * Those APIs used to default on, and their switches saved that on first bind, so a stored true
+     * usually isn't a choice. Turn them off once and remember which were on, so Home can ask the
+     * user whether to keep any ({@link #getInDevelopmentFeaturesToReview}).
+     */
+    public static void migrateInDevelopmentFeaturesOffIfNeeded() {
+        SharedPreferences p = getPreferences();
+        if (p == null || p.getBoolean(KEY_IN_DEV_FEATURES_OFF_MIGRATED, false)) return;
+        SharedPreferences.Editor e = p.edit().putBoolean(KEY_IN_DEV_FEATURES_OFF_MIGRATED, true);
+        java.util.Set<String> wasOn = new java.util.HashSet<>();
+        for (String key : IN_DEVELOPMENT_PLUS_KEYS) {
+            // The old default was on, so nothing stored means it was on too.
+            if (p.getBoolean(key, true)) wasOn.add(key);
+            e.remove(key);
+        }
+        // A fresh install has nothing stored and nothing to review.
+        if (isOnboardingSeen() && !wasOn.isEmpty()) e.putStringSet(KEY_IN_DEV_FEATURES_REVIEW, wasOn);
+        e.apply();
+    }
+
+    public static java.util.Set<String> getInDevelopmentFeaturesToReview() {
+        SharedPreferences p = getPreferences();
+        java.util.Set<String> s = p == null ? null : p.getStringSet(KEY_IN_DEV_FEATURES_REVIEW, null);
+        return s == null ? java.util.Collections.emptySet() : new java.util.HashSet<>(s);
+    }
+
+    /** Applies the user's answer: the kept features go back on, and the question is never asked again. */
+    public static void finishInDevelopmentFeaturesReview(java.util.Set<String> keep) {
+        SharedPreferences p = getPreferences();
+        if (p == null) return;
+        SharedPreferences.Editor e = p.edit().remove(KEY_IN_DEV_FEATURES_REVIEW);
+        for (String key : keep) e.putBoolean(key, true);
+        e.apply();
+        syncAllPlusFeaturesToServer();
+    }
+
+    private static final String KEY_IN_DEV_FEATURES_OFF_MIGRATED = "in_dev_features_off_migrated";
+    private static final String KEY_IN_DEV_FEATURES_REVIEW = "in_dev_features_review";
 
     // What automation knows, kept apart from the user's switch so no rule ever rewrites it. In
     // memory only: AutomationService evaluates the network and foreground app again when it starts.
@@ -1780,6 +1887,17 @@ public class ShizukuSettings {
         if (p != null) p.edit().putBoolean(Keys.KEY_ADB_PROXY_ENABLED, enable).apply();
     }
 
+    /**
+     * How long Android keeps an ADB authorization before asking again: "system" (leave Android's own
+     * setting alone, the default), "never", or a number of hours. Only an ADB-started server can
+     * apply it.
+     */
+    public static String getAdbAuthTimeout() {
+        SharedPreferences p = getPreferences();
+        String v = p == null ? null : p.getString(Keys.KEY_ADB_AUTH_TIMEOUT, "system");
+        return v == null || v.isEmpty() ? "system" : v;
+    }
+
     public static boolean isOnDeviceAdbTcpEnabled() {
         SharedPreferences p = getPreferences();
         return p != null && p.getBoolean(Keys.KEY_ON_DEVICE_ADB_TCP, false);
@@ -1798,11 +1916,6 @@ public class ShizukuSettings {
     public static boolean isVectorEnabled() {
         SharedPreferences p = getPreferences();
         return p != null && p.getBoolean(Keys.KEY_VECTOR_ENABLED, false);
-    }
-
-    public static void setVectorEnabled(boolean enable) {
-        SharedPreferences p = getPreferences();
-        if (p != null) p.edit().putBoolean(Keys.KEY_VECTOR_ENABLED, enable).apply();
     }
 
     public static boolean isDevOptionsUnlocked() {
@@ -1830,10 +1943,6 @@ public class ShizukuSettings {
         return p != null && p.getBoolean(Keys.KEY_EXPERIMENTAL_ROOT_COMPAT, false);
     }
 
-    public static void setExperimentalRootCompatEnabled(boolean enable) {
-        SharedPreferences p = getPreferences();
-        if (p != null) p.edit().putBoolean(Keys.KEY_EXPERIMENTAL_ROOT_COMPAT, enable).apply();
-    }
 
     // Off by default: third-party apps can't reach other apps' private data (Storage Bridge,
     // temp-debug, BackupRestorePlus) or personal data and device control until the user opts in.
@@ -2065,6 +2174,7 @@ public class ShizukuSettings {
                 service.updatePlusFeatureEnabled("package_governor_plus", isPackageGovernorPlusEnabled());
                 service.updatePlusFeatureEnabled("display_tuner_plus", isDisplayTunerPlusEnabled());
                 service.updatePlusFeatureEnabled("activity_manager_plus", isActivityManagerPlusEnabled());
+                service.updatePlusFeatureEnabled("task_manager_plus", isTaskManagerPlusEnabled());
                 service.updatePlusFeatureEnabled("su_bridge", isSuBridgeEnabled());
                 service.setPlusSetting("custom_su_path", getCustomSuPath());
                 service.updatePlusFeatureEnabled("root_magisk_mocking", isRootMagiskMockingEnabled());
@@ -2073,14 +2183,14 @@ public class ShizukuSettings {
                 service.updatePlusFeatureEnabled("root_busybox_mocking", isRootBusyboxMockingEnabled());
                 service.updatePlusFeatureEnabled("root_build_prop_redirect", isRootBuildPropRedirectEnabled());
                 service.updatePlusFeatureEnabled("root_iptables_mocking", isRootIptablesMockingEnabled());
-                service.updatePlusFeatureEnabled("vector", isVectorEnabled());
                 service.updatePlusFeatureEnabled("experimental_root", isExperimentalRootCompatEnabled());
                 service.updatePlusFeatureEnabled("unrestricted_app_data", isUnrestrictedAppDataEnabled());
                 service.updatePlusFeatureEnabled("unrestricted_personal_data", isUnrestrictedPersonalDataEnabled());
                 service.updatePlusFeatureEnabled("spoof_device", isSpoofDeviceEnabled());
                 service.setPlusSetting("spoof_target", getSpoofTarget());
-                service.updatePlusFeatureEnabled("on_device_adb_tcp", isOnDeviceAdbTcpEnabled());
-                service.updatePlusFeatureEnabled("force_start_wadb", isForceStartWadbEnabled());
+                service.setPlusSetting("plus_log_access", getPlusLogAccess());
+                service.setPlusSetting("adb_auth_timeout", getAdbAuthTimeout());
+                service.setPlusSetting("plus_log_show_commands", String.valueOf(isPlusLogShowCommandsEnabled()));
                 service.updatePlusFeatureEnabled("enable_activity_log", isActivityLogEnabled());
                 service.updatePlusFeatureEnabled("binder_firewall", isBinderFirewallEffective());
                 service.updatePlusFeatureEnabled("binder_logging", isBinderLoggingEnabled());
@@ -2157,6 +2267,24 @@ public class ShizukuSettings {
 
     public static void setAutoInstallEnabled(boolean enabled) {
         getPreferences().edit().putBoolean(Keys.KEY_AUTO_INSTALL_ENABLED, enabled).apply();
+    }
+
+    /** Background update check interval in hours (Settings → About); 0 = only when the app opens. */
+    public static int getUpdateCheckIntervalHours() {
+        try {
+            return Integer.parseInt(getPreferences().getString(Keys.KEY_UPDATE_CHECK_INTERVAL, "0"));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Release (r-number) the background check last notified about, so each version notifies once. */
+    public static int getLastNotifiedUpdateCode() {
+        return getPreferences().getInt(Keys.KEY_LAST_NOTIFIED_UPDATE_CODE, 0);
+    }
+
+    public static void setLastNotifiedUpdateCode(int code) {
+        getPreferences().edit().putInt(Keys.KEY_LAST_NOTIFIED_UPDATE_CODE, code).apply();
     }
 
     public static long getLastUpdateCheckTime() {
@@ -2374,6 +2502,50 @@ public class ShizukuSettings {
         return p != null && p.getBoolean(Keys.KEY_EXPERIMENTAL_SCREEN_TRANSITIONS, false);
     }
 
+    /** Wavy progress, split buttons and multi-select groups: M3 Expressive pieces still in testing. */
+    public static boolean isTerminalExportSuEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_TERMINAL_EXPORT_SU, false);
+    }
+
+    public static void setTerminalExportSuEnabled(boolean enabled) {
+        SharedPreferences p = getPreferences();
+        if (p != null) p.edit().putBoolean(Keys.KEY_TERMINAL_EXPORT_SU, enabled).apply();
+    }
+
+    public static boolean isHomeQuickMoveEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_HOME_QUICK_MOVE, false);
+    }
+
+    public static boolean isGrayscaleOffIconsEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_GRAYSCALE_OFF_ICONS, false);
+    }
+
+    /** Experimental: offer Profile Owner ("limited mode") when Device Owner is blocked by other profiles. */
+    public static boolean isDhizukuLimitedModeEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_DHIZUKU_LIMITED_MODE, false);
+    }
+
+    public static boolean isHomeCompactCardsEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_HOME_COMPACT_CARDS, false);
+    }
+
+    /** Wavy progress indicators: the Personalization toggle, or the older Expressive controls preview. */
+    public static boolean isWavyProgressEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && (p.getBoolean(Keys.KEY_WAVY_PROGRESS, false)
+                || p.getBoolean(Keys.KEY_EXPRESSIVE_CONTROLS_PREVIEW, false));
+    }
+
+    public static boolean isExpressiveControlsPreviewEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_EXPRESSIVE_CONTROLS_PREVIEW, false);
+    }
+
     public static boolean isExperimentalColorSchemesEnabled() {
         SharedPreferences p = getPreferences();
         return p != null && p.getBoolean(Keys.KEY_EXPERIMENTAL_COLOR_SCHEMES, false);
@@ -2426,6 +2598,16 @@ public class ShizukuSettings {
     public static void setFloatingNavLabelMode(String mode) {
         SharedPreferences p = getPreferences();
         if (p != null) p.edit().putString(Keys.KEY_FLOATING_NAV_LABEL_MODE, mode).apply();
+    }
+
+    /** Apps screen: search, filters and sort in a dock above the navigation bar instead of on top. */
+    public static boolean isAppsControlsAtBottom() {
+        return getPreferences().getBoolean(Keys.KEY_APPS_CONTROLS_BOTTOM, false);
+    }
+
+    /** Surface of the Apps screen's bottom dock: "card" (default), "floating" or "docked" toolbar. */
+    public static String getAppsDockStyle() {
+        return getPreferences().getString(Keys.KEY_APPS_DOCK_STYLE, "card");
     }
 
     public static boolean isFloatingNavAutohideEnabled() {
@@ -2564,6 +2746,18 @@ public class ShizukuSettings {
         if (p != null) p.edit().putBoolean(Keys.KEY_ADB_LOOPBACK_PROBE_ENABLED, enabled).apply();
     }
 
+    /** "off", "own" (the calling app's entries only) or "all"; the service defaults to "own". */
+    public static String getPlusLogAccess() {
+        SharedPreferences p = getPreferences();
+        String v = p == null ? null : p.getString(Keys.KEY_PLUS_LOG_ACCESS, "own");
+        return "off".equals(v) || "all".equals(v) ? v : "own";
+    }
+
+    public static boolean isPlusLogShowCommandsEnabled() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_PLUS_LOG_SHOW_COMMANDS, false);
+    }
+
     public static boolean isShowAppDescriptionsEnabled() {
         SharedPreferences p = getPreferences();
         return p == null || p.getBoolean(Keys.KEY_SHOW_APP_DESCRIPTIONS, true);
@@ -2593,6 +2787,30 @@ public class ShizukuSettings {
         SharedPreferences p = getPreferences();
         if (p != null) {
             p.edit().putBoolean(Keys.KEY_DPM_FREEZE_ENABLED, enabled).apply();
+        }
+    }
+
+    public static boolean isSettingDisablingOptional() {
+        SharedPreferences p = getPreferences();
+        return p != null && p.getBoolean(Keys.KEY_SETTING_DISABLING_OPTIONAL, false);
+    }
+
+    public static void setSettingDisablingOptional(boolean enabled) {
+        SharedPreferences p = getPreferences();
+        if (p != null) {
+            p.edit().putBoolean(Keys.KEY_SETTING_DISABLING_OPTIONAL, enabled).apply();
+        }
+    }
+
+    public static boolean isHideTopSettingsWithNavbarEnabled() {
+        SharedPreferences p = getPreferences();
+        return p == null || p.getBoolean(Keys.KEY_HIDE_TOP_SETTINGS_WITH_NAVBAR, true);
+    }
+
+    public static void setHideTopSettingsWithNavbarEnabled(boolean enabled) {
+        SharedPreferences p = getPreferences();
+        if (p != null) {
+            p.edit().putBoolean(Keys.KEY_HIDE_TOP_SETTINGS_WITH_NAVBAR, enabled).apply();
         }
     }
 }

@@ -5,7 +5,6 @@ import af.shizuku.manager.ShizukuSettings
 import af.shizuku.manager.adb.AdbPairingAccessibilityService
 import af.shizuku.manager.adb.LocalNetworkPermission
 import af.shizuku.manager.database.ActivityLogManager
-import af.shizuku.manager.database.RootCompatHelper
 import af.shizuku.manager.home.tryEnableAccessibilityAutomatically
 import af.shizuku.manager.receiver.ShizukuReceiverStarter
 import af.shizuku.manager.utils.DeviceOptimizer
@@ -29,7 +28,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import timber.log.Timber
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 object ServiceDoctor {
@@ -47,6 +45,8 @@ object ServiceDoctor {
         val tip: String? = null,
         // False for a fix that is only wanted when the user taps it, never in background healing.
         val autoHeal: Boolean = true,
+        val optional: Boolean = false,
+        val actionLabelRes: Int? = null,
     )
 
     data class DiagnosticResult(
@@ -117,19 +117,16 @@ object ServiceDoctor {
                     ok = adbOk,
                     canAutoFix = !adbOk && hasSecure,
                     autoFix = { ctx ->
-                        runCatching {
-                            Settings.Global.putInt(ctx.contentResolver, Settings.Global.ADB_ENABLED, 1)
-                            Settings.Global.putInt(ctx.contentResolver, "adb_wifi_enabled", 1)
-                            true
-                        }.getOrDefault(false)
+                        af.shizuku.manager.utils.SettingsHelper
+                            .putGlobalSafely(ctx, Settings.Global.ADB_ENABLED, 1) and
+                            af.shizuku.manager.utils.SettingsHelper
+                                .putGlobalSafely(ctx, "adb_wifi_enabled", 1)
                     },
-                    tip = if (!adbOk && !EnvironmentUtils.isRooted()) "• " + context.getString(R.string.doctor_tip_adb) else null,
-                    // Not in background healing: writing adb_wifi_enabled=1 raises the system's
-                    // "Allow wireless debugging on this network?" prompt, and the start's restore
-                    // (WirelessDebugging) owns that write, one automatic prompt per boot. Healing
-                    // after a crash wrote it a second time, behind the user's back. "Fix all" is
-                    // the user's own hand and still applies it.
+                    // Only when the user taps it. In background healing this turned USB and wireless
+                    // debugging back on right after the user switched them off for a banking or
+                    // ticket app that refuses to run with them on (#656, #677).
                     autoHeal = false,
+                    tip = if (!adbOk && !EnvironmentUtils.isRooted()) "• " + context.getString(R.string.doctor_tip_adb) else null,
                 ),
             )
             if (!adbOk && !EnvironmentUtils.isRooted()) tips.add("• " + context.getString(R.string.doctor_tip_adb))
@@ -226,7 +223,7 @@ object ServiceDoctor {
                 ),
             )
 
-            // 5b. Accessibility
+            // 5b. Accessibility (optional pairing helper)
             val isAccessibilityEnabled = SettingsHelper.isAccessibilityServiceEnabled(context, AdbPairingAccessibilityService::class.java)
             checks.add(
                 CheckItem(
@@ -242,6 +239,8 @@ object ServiceDoctor {
                     // enabling it whenever the server stopped only re-armed it, over and over.
                     // Left to the user, who can allow it in Service Doctor.
                     autoHeal = ShizukuSettings.isDoctorHealPairingHelperEnabled(),
+                    optional = true,
+                    actionLabelRes = R.string.enable,
                 ),
             )
 
@@ -258,23 +257,15 @@ object ServiceDoctor {
                 ),
             )
 
-            // 5d. Google Wallet & Play Integrity
-            val hasTmpSu =
-                File("/data/local/tmp/su").exists() ||
-                    File("/data/local/su").exists() ||
-                    File("/data/local/bin/su").exists() ||
-                    File("/data/local/xbin/su").exists()
-            val isMagiskMocking = ShizukuSettings.isRootMagiskMockingEnabled()
-            val isBusyboxMocking = ShizukuSettings.isRootBusyboxMockingEnabled()
-            val isSpoofing = ShizukuSettings.isSpoofDeviceEnabled()
-            val walletSecurityOk = !hasTmpSu && !isMagiskMocking && !isBusyboxMocking && !isSpoofing
-
+            // 5d. Google Wallet, Messages (RCS) & Play Integrity: root traces Shizuku+ can cause.
+            val wallet = WalletRepair.scan()
             val walletStatus =
                 when {
-                    hasTmpSu -> context.getString(R.string.doctor_wallet_risk_tmp_su)
-                    isMagiskMocking -> context.getString(R.string.doctor_wallet_risk_magisk)
-                    isBusyboxMocking -> context.getString(R.string.doctor_wallet_risk_busybox)
-                    isSpoofing -> context.getString(R.string.doctor_wallet_risk_spoof)
+                    wallet.suFiles && !wallet.suBridge -> context.getString(R.string.doctor_wallet_risk_tmp_su)
+                    wallet.mocking -> context.getString(R.string.doctor_wallet_risk_magisk)
+                    wallet.spoof -> context.getString(R.string.doctor_wallet_risk_spoof)
+                    wallet.rootCompat -> context.getString(R.string.doctor_wallet_risk_root_compat)
+                    wallet.suBridge -> context.getString(R.string.doctor_wallet_su_bridge_on)
                     else -> context.getString(R.string.doctor_wallet_ok)
                 }
             checks.add(
@@ -282,22 +273,23 @@ object ServiceDoctor {
                     id = "wallet_integrity",
                     title = context.getString(R.string.doctor_check_wallet_integrity),
                     status = walletStatus,
-                    ok = walletSecurityOk,
-                    canAutoFix = !walletSecurityOk && DeviceOptimizer.hasPrivilegedShell(),
+                    ok = !wallet.any,
+                    canAutoFix = wallet.hasFault && DeviceOptimizer.hasPrivilegedShell(),
                     autoFix = { ctx ->
-                        RootCompatHelper.cleanupBridgeFromTmp(ctx)
-                        if (isMagiskMocking) ShizukuSettings.setRootMagiskMockingEnabled(false)
-                        if (isBusyboxMocking) ShizukuSettings.setRootBusyboxMockingEnabled(false)
-                        if (ShizukuSettings.isSuBridgeEnabled()) ShizukuSettings.setSuBridgeEnabled(false)
-                        if (isSpoofing) ShizukuSettings.setSpoofDeviceEnabled(false)
-                        ShizukuSettings.syncAllPlusFeaturesToServer()
-                        RootCompatHelper.refreshGoogleWalletAttestation(ctx)
+                        // Undoes the faults and refreshes; SU Bridge and Wallet's data are left to
+                        // the Service Doctor dialog, where the user picks them.
+                        WalletRepair.run(ctx, WalletRepair.defaultSteps(WalletRepair.scan()), remember = false)
                         true
                     },
-                    tip = if (!walletSecurityOk) "• " + context.getString(R.string.doctor_tip_wallet_integrity) else null,
+                    // Turns off root-style settings the user chose; never behind their back.
+                    autoHeal = false,
+                    // SU Bridge on its own is a choice: shown, not counted as a problem.
+                    optional = !wallet.hasFault && wallet.suBridge,
+                    actionLabelRes = if (wallet.any) null else R.string.doctor_button_run,
+                    tip = if (wallet.any) "• " + context.getString(R.string.doctor_tip_wallet_integrity) else null,
                 ),
             )
-            if (!walletSecurityOk) tips.add("• " + context.getString(R.string.doctor_tip_wallet_integrity))
+            if (wallet.hasFault) tips.add("• " + context.getString(R.string.doctor_tip_wallet_integrity))
 
             // 6. Xiaomi Restricted ADB + HyperOS background kill
             if (EnvironmentUtils.isXiaomi()) {
@@ -431,7 +423,9 @@ object ServiceDoctor {
             }
 
             // 8b. SU Bridge — Android 16+ ADB mode limitation
-            if (Build.VERSION.SDK_INT >= 36) {
+            // Excluded from Service Doctor fixes: SU Bridge is an optional root style setting.
+            // Only report informational status if SU Bridge is actively enabled by the user.
+            if (Build.VERSION.SDK_INT >= 36 && ShizukuSettings.isSuBridgeEnabled()) {
                 val isAdbMode =
                     try {
                         Shizuku.pingBinder() && Shizuku.getUid() == 2000
@@ -450,14 +444,11 @@ object ServiceDoctor {
                                 } else {
                                     context.getString(R.string.doctor_status_su_bridge_no_path)
                                 },
-                            ok = hasExportedPath,
+                            ok = true,
                             canAutoFix = false,
-                            tip = if (!hasExportedPath) "• " + context.getString(R.string.doctor_tip_su_bridge_a16) else null,
+                            tip = null,
                         ),
                     )
-                    if (!hasExportedPath) {
-                        tips.add("• " + context.getString(R.string.doctor_tip_su_bridge_a16))
-                    }
                 }
             }
 
@@ -520,8 +511,8 @@ object ServiceDoctor {
                 }
             }
 
-            val issues = checks.count { !it.ok }
-            val fixable = checks.count { !it.ok && it.canAutoFix }
+            val issues = checks.count { !it.ok && !it.optional }
+            val fixable = checks.count { !it.ok && !it.optional && it.canAutoFix }
             DiagnosticResult(checks, issues, fixable, tips)
         }
 
@@ -586,8 +577,8 @@ object ServiceDoctor {
 
     private const val KEY_EXCLUDED_FIXES = "doctor_excluded_fixes"
 
-    /** Checks "Fix all" can repair right now: failing, with an automatic fix. */
-    fun fixableChecks(diag: DiagnosticResult): List<CheckItem> = diag.checks.filter { !it.ok && it.canAutoFix && it.autoFix != null }
+    /** Checks "Fix all" can repair right now: failing, non-optional, with an automatic fix. */
+    fun fixableChecks(diag: DiagnosticResult): List<CheckItem> = diag.checks.filter { !it.ok && !it.optional && it.canAutoFix && it.autoFix != null }
 
     /**
      * [tapped]: the user pressed "Fix all", so fixes kept out of background healing run too.

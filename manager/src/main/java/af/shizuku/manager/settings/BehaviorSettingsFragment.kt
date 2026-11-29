@@ -153,6 +153,26 @@ class BehaviorSettingsFragment :
             }
         }
 
+        findPreference<androidx.preference.ListPreference>("assistant_level")?.apply {
+            val prefs = ShizukuSettings.getPreferences()
+            refreshAssistantLevel()
+            setOnPreferenceChangeListener { _, newValue ->
+                val level =
+                    af.shizuku.manager.utils.AssistantLevel
+                        .of(newValue as? String)
+                level.apply(prefs)
+                // The switches below read their own keys; refresh them to match the preset.
+                findPreference<androidx.preference.ListPreference>("helper_notifications")?.value = ShizukuSettings.getHelperNotificationLevel()
+                findPreference<androidx.preference.TwoStatePreference>("problems_on_home")?.isChecked = ShizukuSettings.isProblemsOnHomeEnabled()
+                val app = requireContext().applicationContext
+                view?.post {
+                    af.shizuku.manager.utils.ShizukuIssues
+                        .render(app)
+                }
+                true
+            }
+        }
+
         findPreference<androidx.preference.ListPreference>("helper_notifications")?.apply {
             value = ShizukuSettings.getHelperNotificationLevel()
             summaryProvider =
@@ -188,12 +208,31 @@ class BehaviorSettingsFragment :
             true
         }
 
+        findPreference<androidx.preference.ListPreference>("adb_auth_timeout")?.apply {
+            summaryProvider =
+                androidx.preference.ListPreference.SimpleSummaryProvider
+                    .getInstance()
+            setOnPreferenceChangeListener { pref, newValue ->
+                if (newValue == "never") {
+                    MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.adb_auth_timeout_never_warning_title)
+                        .setMessage(R.string.adb_auth_timeout_never_warning)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.adb_auth_timeout_never_confirm) { _, _ ->
+                            (pref as androidx.preference.ListPreference).value = "never"
+                            ShizukuSettings.syncAllPlusFeaturesToServer()
+                        }.show()
+                    false
+                } else {
+                    // Persist first (return true), then push to the server.
+                    view?.post { ShizukuSettings.syncAllPlusFeaturesToServer() }
+                    true
+                }
+            }
+        }
+
         findPreference<TwoStatePreference>("on_device_adb_tcp")?.setOnPreferenceChangeListener { _, newValue ->
             if (newValue is Boolean) {
-                preferenceManager.sharedPreferences
-                    ?.edit()
-                    ?.putBoolean("on_device_adb_tcp", newValue)
-                    ?.apply()
                 lifecycleScope.launch(Dispatchers.IO) {
                     if (newValue) {
                         AdbProxyService.enableAdbTcp()
@@ -205,33 +244,31 @@ class BehaviorSettingsFragment :
             true
         }
 
-        findPreference<TwoStatePreference>("force_start_wadb")?.setOnPreferenceChangeListener { _, newValue ->
-            if (newValue is Boolean) {
-                preferenceManager.sharedPreferences
-                    ?.edit()
-                    ?.putBoolean("force_start_wadb", newValue)
-                    ?.apply()
-                ShizukuSettings.syncAllPlusFeaturesToServer()
-            }
+        // A Plus row: it syncs the firewall to the server itself.
+        findPreference<TwoStatePreference>("binder_firewall_enabled")?.setOnPreferenceChangeListener { _, newValue ->
+            syncTrustedNetworksAvailability((newValue as? Boolean) == true)
             true
-        }
-
-        listOf("network_governor_plus_enabled", "binder_firewall_enabled", "continuity_bridge_enabled").forEach { key ->
-            findPreference<TwoStatePreference>(key)?.setOnPreferenceChangeListener { _, newValue ->
-                // The listener runs before the switch persists its value; sync once it has, or the
-                // server gets the old state.
-                view?.post { ShizukuSettings.syncAllPlusFeaturesToServer() }
-                if (key == "binder_firewall_enabled") syncTrustedNetworksAvailability((newValue as? Boolean) == true)
-                true
-            }
         }
         syncTrustedNetworksAvailability(findPreference<TwoStatePreference>("binder_firewall_enabled")?.isChecked == true)
 
+        networkCategory.setChildAvailable(KEY_LEGACY_PAIRING, !EnvironmentUtils.isTelevision())
+
         syncModeVisibility()
 
-        // Verified installation + Package governor (moved here from App interactions): attached
-        // last so nothing later replaces their change listeners (the VirusTotal key veto).
+        // App safety check: attached last so nothing later replaces their change listeners (the
+        // API key veto).
         VerifiedInstallPrefs.attach(this)
+        bindToggleGroup(
+            groupKey = "verify_apk_group",
+            categoryKey = "category_verified_install",
+            rowKeys = listOf("verify_apk_local", "verify_apk_virustotal", "verify_apk_pithus"),
+            labels =
+                listOf(
+                    getString(R.string.settings_verify_group_local),
+                    getString(R.string.settings_verify_group_virustotal),
+                    getString(R.string.settings_verify_group_pithus),
+                ),
+        )
     }
 
     /**
@@ -269,7 +306,7 @@ class BehaviorSettingsFragment :
                 }
             }
             onPortChangeRequest = { port, randomized, apply ->
-                maybePromptRestart(KEY_TCP_PORT, port ?: 5555) {
+                maybePromptRestart(KEY_TCP_PORT, port ?: 5555, onCancel = { reload() }) {
                     apply()
                     if (randomized && port != null) {
                         SnackbarHelper.show(
@@ -289,7 +326,7 @@ class BehaviorSettingsFragment :
     /**
      * Show/hide preferences that are only relevant to the current connection mode (#433).
      *
-     * ADB-only: the Wireless ADB card and auto_reconnect_mdns -- meaningless in root mode since root
+     * ADB-only: the Wireless ADB card and auto_reconnect_mdns (both under Wireless ADB) -- meaningless in root mode since root
      *   starts the server directly without a TCP/wireless ADB connection.
      *
      * When in root mode the "Network" and "Startup & Recovery" category headers gain an
@@ -298,7 +335,7 @@ class BehaviorSettingsFragment :
      */
     private fun syncModeVisibility() {
         val isRootMode =
-            EnvironmentUtils.isRooted() ||
+            EnvironmentUtils.isRootAvailableNow() ||
                 ShizukuSettings.getLastLaunchMode() == ShizukuSettings.LaunchMethod.ROOT
         val isAdbMode = !isRootMode
 
@@ -313,18 +350,38 @@ class BehaviorSettingsFragment :
         startupCategory.setCustomSummary(if (isRootMode) getString(R.string.settings_mode_indicator_root) else null)
     }
 
+    private val assistantKeys =
+        setOf(
+            ShizukuSettings.Keys.KEY_HELPER_NOTIFICATIONS,
+            ShizukuSettings.Keys.KEY_PROBLEMS_ON_HOME,
+            ShizukuSettings.Keys.KEY_ADAPTIVE_RECOMMENDATIONS_ENABLED,
+            ShizukuSettings.Keys.KEY_DOCTOR_ADAPTIVE_AUTO_HEAL,
+            "diagnostics_enabled",
+        )
+
+    /** Shows the preset the switches add up to, or "Custom" (display only) once they've been set one by one. */
+    private fun refreshAssistantLevel() {
+        val pref = findPreference<androidx.preference.ListPreference>("assistant_level") ?: return
+        val level =
+            af.shizuku.manager.utils.AssistantLevel
+                .current(ShizukuSettings.getPreferences())
+        val isCustom = level == af.shizuku.manager.utils.AssistantLevel.CUSTOM
+        pref.value = if (isCustom) null else level.value
+        pref.summary = if (isCustom) getString(R.string.settings_assistant_level_custom) else pref.entry
+    }
+
     override fun onResume() {
         super.onResume()
+        refreshAssistantLevel()
         preferenceScreen.sharedPreferences?.registerOnSharedPreferenceChangeListener(this)
         WatchdogService.addRunningListener(watchdogRunningListener)
         syncModeVisibility()
         syncWatchdogPreference()
+        af.shizuku.manager.utils.AdaptiveRecommendationManager
+            .maybeRecommendBatterySaver(requireContext())
         // Pick up changes made outside the card (e.g. TcpNetworkGuard, quick settings tile).
         wirelessAdbPreference.reload()
-        // Ensure the external JSON file reflects current state on every resume, not just on
-        // preference change. Without this a new install never writes the file so external
-        // automation reads stale or missing data.
-        context?.let { syncUsbPhoneSwitchConfig(it, ShizukuSettings.isUsbPhoneSwitchNotifyEnabled()) }
+        VerifiedInstallPrefs.refresh(this)
     }
 
     override fun onPause() {
@@ -337,12 +394,9 @@ class BehaviorSettingsFragment :
         sharedPreferences: SharedPreferences,
         key: String?,
     ) {
+        if (key in assistantKeys) refreshAssistantLevel()
         if (key == KEY_WATCHDOG) syncWatchdogPreference()
-        if (key == KEY_USB_PHONE_SWITCH_NOTIFY) {
-            context?.let { ctx ->
-                syncUsbPhoneSwitchConfig(ctx, ShizukuSettings.isUsbPhoneSwitchNotifyEnabled())
-            }
-        }
+        if (key in VerifiedInstallPrefs.WATCHED_KEYS) VerifiedInstallPrefs.refresh(this)
         if (key == NetworkTrust.KEY_MODE || key == NetworkTrust.KEY_AUTO_CLOSE || key == NetworkTrust.KEY_TRUSTED_SSIDS) {
             context?.let {
                 TcpNetworkGuard.sync(it)
@@ -368,20 +422,6 @@ class BehaviorSettingsFragment :
             watchdogPreference.setSummary(R.string.settings_watchdog_not_running)
         } else {
             watchdogPreference.setSummary(R.string.settings_watchdog_summary)
-        }
-    }
-
-    private fun syncUsbPhoneSwitchConfig(
-        context: android.content.Context,
-        enabled: Boolean,
-    ) {
-        try {
-            val docsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS)
-            if (docsDir != null && (docsDir.exists() || docsDir.mkdirs())) {
-                val file = java.io.File(docsDir, "shizuku_usb_switch.json")
-                file.writeText("{\"enabled\": $enabled}")
-            }
-        } catch (_: Throwable) {
         }
     }
 

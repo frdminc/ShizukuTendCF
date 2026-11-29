@@ -75,6 +75,9 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
             captureOriginalIcons(it)
             IconStyleHelper.applyToTree(requireContext(), it)
             fixDeprecatedListPreferenceSummaries(it)
+            if (ShizukuSettings.isSettingDisablingOptional()) {
+                bypassSettingDisabling(it)
+            }
         }
     }
 
@@ -130,32 +133,19 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
         colorMode: IconStyleHelper.ColorMode,
     ) {
         var count = 0
-        val morphShape =
-            af.shizuku.manager.ShizukuSettings
-                .getIconMorphShape()
-        val morphMode =
-            af.shizuku.manager.utils.MorphMode
-                .of(
-                    af.shizuku.manager.ShizukuSettings
-                        .getIconMorphMode(),
-                )
         for (i in 0 until group.preferenceCount) {
             val pref = group.getPreference(i)
             if (pref is androidx.preference.PreferenceGroup) {
                 reapplyIconStyles(ctx, pref, style, colorMode)
                 if (pref is androidx.preference.PreferenceCategory) continue
             }
-            val existingIcon = pref.icon
-            val morph = ((existingIcon as? android.graphics.drawable.LayerDrawable)?.getDrawable(0)) as? af.shizuku.manager.utils.MorphShapeDrawable
-            if (morph != null && morphShape != af.shizuku.manager.utils.ExpressiveShapes.OFF) {
-                morph.setShapeKey(morphShape)
-                morph.mode = morphMode
-                morph.springTo(1f)
-                count++
-                continue
-            }
             val key = getPrefIconCacheKey(pref, i)
-            val original = originalIcons[key] ?: continue
+            val original =
+                originalIcons[key] ?: pref.icon?.let {
+                    val copy = it.constantState?.newDrawable(ctx.resources) ?: it
+                    originalIcons[key] = copy
+                    copy
+                } ?: continue
             // A fresh copy each time: mutate() on the cached original returns that same object, so
             // tinting it also changed the copy the previous styled icon still held.
             val fresh = original.constantState?.newDrawable(ctx.resources)?.mutate() ?: original.mutate()
@@ -163,9 +153,11 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
             count++
         }
         timber.log.Timber.tag("BaseSettings").d(
-            "reapplyIconStyles: updated %d icons in group '%s'",
+            "reapplyIconStyles: updated %d icons in group '%s' (style=%s, mode=%s)",
             count,
             group.key ?: group.title ?: "root",
+            style,
+            colorMode,
         )
     }
 
@@ -197,6 +189,17 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
         }
     }
 
+    protected fun bypassSettingDisabling(group: androidx.preference.PreferenceGroup) {
+        for (i in 0 until group.preferenceCount) {
+            val pref = group.getPreference(i)
+            if (pref is androidx.preference.PreferenceGroup) {
+                bypassSettingDisabling(pref)
+            }
+            pref.dependency = null
+            pref.isEnabled = true
+        }
+    }
+
     abstract fun onCreateSettingsPreferences(
         savedInstanceState: Bundle?,
         rootKey: String?,
@@ -220,6 +223,12 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
         }
         updateHeaderPadding()
 
+        if (ShizukuSettings.isSettingDisablingOptional()) {
+            view?.post {
+                preferenceScreen?.let { bypassSettingDisabling(it) }
+            }
+        }
+
         val highlightKey = arguments?.getString("highlight_key")
         if (!highlightKey.isNullOrEmpty()) {
             listView?.post {
@@ -227,6 +236,8 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
                 // target preference is actually visible in the adapter before we try to scroll.
                 val targetPref = findPreference<androidx.preference.Preference>(highlightKey)
                 (targetPref?.parent as? CollapsiblePreferenceCategory)?.expand()
+                // A link to a whole group (category_app_interactions etc.) opens that group too.
+                (targetPref as? CollapsiblePreferenceCategory)?.expand()
 
                 val adapter = listView?.adapter
                 if (adapter != null) {
@@ -245,9 +256,17 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
                             val holder = listView?.findViewHolderForAdapterPosition(position)
                             holder?.itemView?.let { itemView ->
                                 val defaultBg = itemView.background
-                                val tintColor = TypedValue()
-                                requireContext().theme.resolveAttribute(R.attr.colorPrimaryContainer, tintColor, true)
-                                val highlight = android.graphics.drawable.ColorDrawable(tintColor.data)
+                                // A wash of the primary colour rather than its container: the row's
+                                // text keeps its own colour, and a container can be light in a dark
+                                // theme (high-contrast schemes), which left white text on it (#687).
+                                val tint =
+                                    com.google.android.material.color.MaterialColors
+                                        .getColor(itemView, androidx.appcompat.R.attr.colorPrimary)
+                                val highlight =
+                                    android.graphics.drawable.ColorDrawable(
+                                        androidx.core.graphics.ColorUtils
+                                            .setAlphaComponent(tint, 0x3D),
+                                    )
                                 itemView.background = highlight
                                 android.animation.ValueAnimator.ofInt(255, 0).apply {
                                     duration = ShizukuSettings.scaledAnimationDuration(700)
@@ -398,7 +417,8 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
             val systemBarsInsets = insets.getInsets(Type.systemBars() or Type.displayCutout())
             val navBarClearancePx =
                 if (ShizukuSettings.isFloatingNavBarEnabled()) {
-                    (160 * context.resources.displayMetrics.density).toInt()
+                    af.shizuku.manager.widget.FloatingNavBar
+                        .contentClearancePx(context)
                 } else {
                     (20 * context.resources.displayMetrics.density).toInt()
                 }
@@ -444,7 +464,8 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
         val systemBarsInsets = rootWindowInsets?.getInsets(Type.systemBars() or Type.displayCutout())
         val navBarClearancePx =
             if (ShizukuSettings.isFloatingNavBarEnabled()) {
-                (160 * resources.displayMetrics.density).toInt()
+                af.shizuku.manager.widget.FloatingNavBar
+                    .contentClearancePx(requireContext())
             } else {
                 (20 * resources.displayMetrics.density).toInt()
             }
@@ -590,7 +611,7 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
                 val newPort = newValue as? Int ?: ShizukuSettings.getTcpPort()
                 (currentPort > 0) && (currentPort != newPort)
             }
-            KEY_DHIZUKU_MODE, KEY_CUSTOM_API_ENABLED -> true
+            KEY_DHIZUKU_MODE -> true
             else -> false
         }
     }
@@ -655,6 +676,7 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
     protected fun maybePromptRestart(
         setting: String,
         newValue: Any? = null,
+        onCancel: (() -> Unit)? = null,
         applyChange: () -> Unit,
     ) {
         val context = requireContext()
@@ -676,7 +698,11 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
                     .setPositiveButton(android.R.string.ok) { _, _ ->
                         applyChange()
                         ShizukuReceiverStarter.start(context, true)
-                    }.setNegativeButton(android.R.string.cancel, null),
+                    }.setNegativeButton(android.R.string.cancel) { _, _ ->
+                        onCancel?.invoke()
+                    }.setOnCancelListener {
+                        onCancel?.invoke()
+                    },
             )
         }
     }

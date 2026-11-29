@@ -8,7 +8,9 @@ import af.shizuku.manager.database.RootCompatHelper
 import af.shizuku.manager.databinding.ActivityServiceDoctorBinding
 import af.shizuku.manager.databinding.ItemDoctorCheckBinding
 import af.shizuku.manager.doctor.ServiceDoctor
+import af.shizuku.manager.doctor.WalletRepair
 import af.shizuku.manager.home.tryEnableAccessibilityAutomatically
+import af.shizuku.manager.ktx.overrideAppCloseTransition
 import af.shizuku.manager.ktx.themeColor
 import af.shizuku.manager.utils.DeviceOptimizer
 import af.shizuku.manager.utils.EnvironmentUtils
@@ -45,7 +47,13 @@ class ServiceDoctorActivity : AppBarActivity() {
     private lateinit var binding: ActivityServiceDoctorBinding
     private lateinit var checkListAdapter: CheckListAdapter
     private lateinit var tipsTextView: TextView
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    // A fix that throws (a dead or foreign server mid-call) logs and leaves the screen up.
+    private val serviceScope =
+        CoroutineScope(
+            SupervisorJob() + Dispatchers.Main +
+                kotlinx.coroutines.CoroutineExceptionHandler { _, t -> timber.log.Timber.w(t, "Service Doctor fix failed") },
+        )
 
     private val batteryOptimizationListener =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -61,7 +69,10 @@ class ServiceDoctorActivity : AppBarActivity() {
         super.onCreate(savedInstanceState)
 
         binding = ActivityServiceDoctorBinding.inflate(layoutInflater, rootView, true)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        supportActionBar?.setDisplayHomeAsUpEnabled(
+            !af.shizuku.manager.widget.FloatingNavBar
+                .isTopLevel(this),
+        )
 
         tipsTextView = binding.tipsText
 
@@ -167,6 +178,11 @@ class ServiceDoctorActivity : AppBarActivity() {
             .show()
     }
 
+    override fun finish() {
+        super.finish()
+        overrideAppCloseTransition()
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == android.R.id.home) {
             finish()
@@ -192,7 +208,8 @@ class ServiceDoctorActivity : AppBarActivity() {
     }
 
     private fun createFixAction(item: ServiceDoctor.CheckItem): (() -> Unit)? {
-        if (item.ok) return null
+        // The Wallet & Messages repair can also be run by hand when nothing is detected.
+        if (item.ok && item.id != "wallet_integrity") return null
         return when (item.id) {
             "battery_optimization" -> {
                 {
@@ -212,14 +229,14 @@ class ServiceDoctorActivity : AppBarActivity() {
             "wireless_adb" -> {
                 {
                     if (SettingsHelper.hasWriteSecureSettings(this)) {
-                        runCatching {
-                            android.provider.Settings.Global
-                                .putInt(contentResolver, android.provider.Settings.Global.ADB_ENABLED, 1)
-                            android.provider.Settings.Global
-                                .putInt(contentResolver, "adb_wifi_enabled", 1)
+                        serviceScope.launch {
+                            withContext(Dispatchers.IO) {
+                                SettingsHelper.putGlobalSafely(this@ServiceDoctorActivity, android.provider.Settings.Global.ADB_ENABLED, 1)
+                                SettingsHelper.putGlobalSafely(this@ServiceDoctorActivity, "adb_wifi_enabled", 1)
+                            }
+                            Toast.makeText(this@ServiceDoctorActivity, R.string.doctor_fix_applied, Toast.LENGTH_SHORT).show()
+                            runDiagnostics()
                         }
-                        Toast.makeText(this, R.string.doctor_fix_applied, Toast.LENGTH_SHORT).show()
-                        runDiagnostics()
                     } else {
                         SettingsPage.Developer.WirelessDebugging.launch(this)
                     }
@@ -300,11 +317,6 @@ class ServiceDoctorActivity : AppBarActivity() {
             "samsung_autoblocker", "samsung_max_restrictions" -> {
                 { SettingsPage.Samsung.AutoBlocker.launch(this) }
             }
-            "su_bridge_a16" -> {
-                {
-                    startActivity(Intent(this, RootCompatibilityActivity::class.java))
-                }
-            }
             "background_limits" -> {
                 {
                     SettingsHelper.requestIgnoreBatteryOptimizations(this, batteryOptimizationListener)
@@ -357,82 +369,123 @@ class ServiceDoctorActivity : AppBarActivity() {
     }
 
     private fun showWalletFixDialog() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.doctor_check_wallet_integrity)
-            .setMessage(R.string.doctor_tip_wallet_integrity)
-            .setPositiveButton(R.string.action_continue) { _, _ ->
-                serviceScope.launch {
-                    val isMagiskMocking = ShizukuSettings.isRootMagiskMockingEnabled()
-                    val isBusyboxMocking = ShizukuSettings.isRootBusyboxMockingEnabled()
-                    val isSpoofing = ShizukuSettings.isSpoofDeviceEnabled()
+        serviceScope.launch {
+            val options = WalletRepair.options(withContext(Dispatchers.IO) { WalletRepair.scan() })
+            val checked = options.map { it.checked }.toBooleanArray()
+            val labels = options.map { getString(it.step.labelRes) }.toTypedArray()
+            MaterialAlertDialogBuilder(this@ServiceDoctorActivity)
+                .setTitle(R.string.wallet_repair_title)
+                .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+                .setPositiveButton(R.string.doctor_button_run) { _, _ ->
+                    val steps = options.filterIndexed { i, _ -> checked[i] }.map { it.step }.toSet()
+                    if (steps.isNotEmpty()) runWalletRepair(steps)
+                }.setNeutralButton(R.string.wallet_repair_learn_more) { _, _ ->
+                    af.shizuku.manager.knowledgebase.KnowledgebaseHelper
+                        .show(this@ServiceDoctorActivity, af.shizuku.manager.knowledgebase.KnowledgebaseRegistry.TOPIC_ROOT_COMPAT)
+                }.setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
 
-                    val cleaned = RootCompatHelper.cleanupBridgeFromTmp(this@ServiceDoctorActivity)
+    /** The split button's main half: the steps the checklist would start with, without asking. */
+    private fun quickWalletRepair() {
+        serviceScope.launch {
+            val options = WalletRepair.options(withContext(Dispatchers.IO) { WalletRepair.scan() })
+            // Clearing Wallet signs the user out, so it only ever runs from the checklist.
+            val steps = options.filter { it.checked && it.step != WalletRepair.Step.CLEAR_WALLET }.map { it.step }.toSet()
+            if (steps.isEmpty()) showWalletFixDialog() else runWalletRepair(steps)
+        }
+    }
 
-                    if (isMagiskMocking) ShizukuSettings.setRootMagiskMockingEnabled(false)
-                    if (isBusyboxMocking) ShizukuSettings.setRootBusyboxMockingEnabled(false)
-                    if (ShizukuSettings.isSuBridgeEnabled()) ShizukuSettings.setSuBridgeEnabled(false)
-                    if (isSpoofing) ShizukuSettings.setSpoofDeviceEnabled(false)
-                    ShizukuSettings.syncAllPlusFeaturesToServer()
-
-                    val refreshResult = RootCompatHelper.refreshGoogleWalletAttestation(this@ServiceDoctorActivity)
-
-                    if (cleaned) {
-                        val successMsg =
-                            when (refreshResult) {
-                                RootCompatHelper.WalletRefreshResult.CACHE_CLEARED_ROOT ->
-                                    getString(R.string.doctor_fix_wallet_success)
-                                RootCompatHelper.WalletRefreshResult.WALLET_CLEARED_PROCESSES_KILLED ->
-                                    getString(R.string.doctor_fix_wallet_success_adb_mode)
-                                RootCompatHelper.WalletRefreshResult.FORCE_STOPPED_ONLY ->
-                                    getString(R.string.doctor_fix_wallet_success_no_shizuku)
-                            }
-                        MaterialAlertDialogBuilder(this@ServiceDoctorActivity)
-                            .setTitle(R.string.doctor_check_wallet_integrity)
-                            .setMessage(successMsg)
-                            .setPositiveButton(R.string.doctor_action_open_wallet) { _, _ ->
-                                try {
-                                    val pm = packageManager
-                                    val intent = pm.getLaunchIntentForPackage("com.google.android.apps.walletnfcrel")
-                                    if (intent != null) startActivity(intent)
-                                } catch (_: Exception) {
-                                }
-                                runDiagnostics()
-                            }.apply {
-                                if (refreshResult != RootCompatHelper.WalletRefreshResult.CACHE_CLEARED_ROOT) {
-                                    setNeutralButton(R.string.doctor_action_clear_gms_cache) { _, _ ->
-                                        try {
-                                            val intent =
-                                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                    data = android.net.Uri.parse("package:com.google.android.gms")
-                                                }
-                                            startActivity(intent)
-                                        } catch (e: Exception) {
-                                            Timber.w(e, "Could not open GMS settings")
-                                        }
-                                        runDiagnostics()
-                                    }
-                                }
-                            }.show()
-                    } else {
-                        MaterialAlertDialogBuilder(this@ServiceDoctorActivity)
-                            .setTitle(R.string.doctor_check_wallet_integrity)
-                            .setMessage(getString(R.string.doctor_fix_wallet_failed) + "\n\n" + RootCompatHelper.ADB_CLEANUP_COMMAND)
-                            .setPositiveButton(R.string.doctor_action_copy_adb_cmd) { _, _ ->
-                                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("ADB Cleanup", RootCompatHelper.ADB_CLEANUP_COMMAND))
-                                Toast.makeText(this@ServiceDoctorActivity, R.string.doctor_adb_cmd_copied, Toast.LENGTH_SHORT).show()
-                                runDiagnostics()
-                            }.setNegativeButton(android.R.string.cancel) { _, _ -> runDiagnostics() }
-                            .show()
-                    }
+    private fun runWalletRepair(steps: Set<WalletRepair.Step>) {
+        setBusy(true)
+        serviceScope.launch {
+            val result =
+                try {
+                    WalletRepair.run(this@ServiceDoctorActivity, steps)
+                } finally {
+                    setBusy(false)
                 }
-            }.setNegativeButton(android.R.string.cancel, null)
-            .show()
+            val lines =
+                buildList {
+                    when (result.suFilesRemoved) {
+                        true -> add(getString(R.string.wallet_result_su_removed))
+                        false -> add(getString(R.string.doctor_fix_wallet_failed) + "\n" + RootCompatHelper.ADB_CLEANUP_COMMAND)
+                        null -> {}
+                    }
+                    when (result.integrity) {
+                        RootCompatHelper.WalletRefreshResult.CACHE_CLEARED_ROOT -> add(getString(R.string.doctor_fix_wallet_success))
+                        RootCompatHelper.WalletRefreshResult.WALLET_CLEARED_PROCESSES_KILLED -> add(getString(R.string.doctor_fix_wallet_success_adb_mode))
+                        RootCompatHelper.WalletRefreshResult.FORCE_STOPPED_ONLY -> add(getString(R.string.doctor_fix_wallet_success_no_shizuku))
+                        null -> {}
+                    }
+                    when (result.rcsRestarted) {
+                        true -> add(getString(R.string.wallet_result_rcs_restarted))
+                        false -> add(getString(R.string.wallet_result_rcs_needs_service))
+                        null -> {}
+                    }
+                    if (isEmpty()) add(getString(R.string.doctor_fix_applied))
+                }
+            MaterialAlertDialogBuilder(this@ServiceDoctorActivity)
+                .setTitle(R.string.wallet_repair_title)
+                .setMessage(lines.joinToString("\n\n"))
+                .setPositiveButton(R.string.doctor_action_open_wallet) { _, _ ->
+                    runCatching {
+                        packageManager.getLaunchIntentForPackage("com.google.android.apps.walletnfcrel")?.let(::startActivity)
+                    }
+                }.apply {
+                    if (result.suFilesRemoved == false) {
+                        setNeutralButton(R.string.doctor_action_copy_adb_cmd) { _, _ ->
+                            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("ADB Cleanup", RootCompatHelper.ADB_CLEANUP_COMMAND))
+                            Toast.makeText(this@ServiceDoctorActivity, R.string.doctor_adb_cmd_copied, Toast.LENGTH_SHORT).show()
+                        }
+                    } else if (result.integrity != null && result.integrity != RootCompatHelper.WalletRefreshResult.CACHE_CLEARED_ROOT) {
+                        setNeutralButton(R.string.doctor_action_clear_gms_cache) { _, _ ->
+                            runCatching {
+                                startActivity(
+                                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                        .setData(android.net.Uri.parse("package:com.google.android.gms")),
+                                )
+                            }.onFailure { Timber.w(it, "Could not open GMS settings") }
+                        }
+                    }
+                }.setNegativeButton(android.R.string.ok, null)
+                .setOnDismissListener { runDiagnostics() }
+                .show()
+        }
+    }
+
+    /** Shows the expressive loading indicator, when that preview is on, while [busy]. */
+    private fun setBusy(busy: Boolean) {
+        val frame = binding.scanLoading
+        if (!ShizukuSettings.isExpressiveControlsPreviewEnabled()) {
+            frame.visibility = View.GONE
+            return
+        }
+        if (busy && frame.childCount == 0) {
+            frame.addView(
+                com.google.android.material.loadingindicator
+                    .LoadingIndicator(this),
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.CENTER,
+                ),
+            )
+        }
+        frame.visibility = if (busy) View.VISIBLE else View.GONE
     }
 
     private fun runDiagnostics() {
+        setBusy(true)
         serviceScope.launch {
-            val diag = withContext(Dispatchers.IO) { ServiceDoctor.runFullDiagnostics(this@ServiceDoctorActivity) }
+            val diag =
+                try {
+                    withContext(Dispatchers.IO) { ServiceDoctor.runFullDiagnostics(this@ServiceDoctorActivity) }
+                } finally {
+                    setBusy(false)
+                }
             lastDiagnostics = diag
             val checks =
                 diag.checks.map { item ->
@@ -442,13 +495,17 @@ class ServiceDoctorActivity : AppBarActivity() {
                         ok = item.ok,
                         onFix = createFixAction(item),
                         topicId = item.id,
+                        lead = listOfNotNull("**${item.title}** — ${item.status}", item.tip?.takeIf { it.isNotBlank() }).joinToString("\n\n"),
+                        actionLabelRes = item.actionLabelRes ?: R.string.doctor_button_fix,
+                        isOptional = item.optional,
+                        onQuickFix = if (item.id == "wallet_integrity") ({ quickWalletRepair() }) else null,
                     )
                 }
 
             checkListAdapter.submitList(checks)
 
             val issueCount = diag.issuesCount
-            val fixableCount = checks.count { !it.ok && it.onFix != null }
+            val fixableCount = checks.count { !it.ok && !it.isOptional && it.onFix != null }
 
             if (fixableCount > 0) {
                 binding.autoFixContainer.visibility = View.VISIBLE
@@ -560,6 +617,12 @@ class ServiceDoctorActivity : AppBarActivity() {
         val ok: Boolean,
         val onFix: (() -> Unit)? = null,
         val topicId: String? = null,
+        /** What this check found on this device, shown above the general help. */
+        val lead: String? = null,
+        val actionLabelRes: Int = R.string.doctor_button_fix,
+        val isOptional: Boolean = false,
+        /** With the expressive preview on, a split button runs this and keeps [onFix] in its menu. */
+        val onQuickFix: (() -> Unit)? = null,
     )
 
     private inner class CheckListAdapter : RecyclerView.Adapter<CheckViewHolder>() {
@@ -603,28 +666,57 @@ class ServiceDoctorActivity : AppBarActivity() {
             val context = holder.itemView.context
             holder.binding.title.text = check.title
             holder.binding.status.text = check.status
-            holder.binding.icon.setImageResource(if (check.ok) R.drawable.ic_server_ok_24 else R.drawable.ic_server_error_24)
-            val colorAttr = if (check.ok) com.google.android.material.R.attr.colorTertiary else android.R.attr.colorError
-            holder.binding.icon.imageTintList =
-                android.content.res.ColorStateList
-                    .valueOf(context.themeColor(colorAttr))
+            if (check.ok) {
+                holder.binding.icon.setImageResource(R.drawable.ic_server_ok_24)
+                holder.binding.icon.imageTintList =
+                    android.content.res.ColorStateList
+                        .valueOf(context.themeColor(com.google.android.material.R.attr.colorTertiary))
+            } else if (check.isOptional) {
+                holder.binding.icon.setImageResource(R.drawable.ic_info_24)
+                holder.binding.icon.imageTintList =
+                    android.content.res.ColorStateList
+                        .valueOf(context.themeColor(com.google.android.material.R.attr.colorOutline))
+            } else {
+                holder.binding.icon.setImageResource(R.drawable.ic_server_error_24)
+                holder.binding.icon.imageTintList =
+                    android.content.res.ColorStateList
+                        .valueOf(context.themeColor(android.R.attr.colorError))
+            }
 
-            val topic =
-                check.topicId ?: when {
-                    check.title.contains("battery", ignoreCase = true) || check.title.contains("sleeping", ignoreCase = true) || check.title.contains("autostart", ignoreCase = true) || check.title.contains("blocker", ignoreCase = true) -> af.shizuku.manager.knowledgebase.KnowledgebaseRegistry.TOPIC_BATTERY_OEM
-                    check.title.contains("adb", ignoreCase = true) || check.title.contains("network", ignoreCase = true) -> af.shizuku.manager.knowledgebase.KnowledgebaseRegistry.TOPIC_WIRELESS_ADB
-                    check.title.contains("su", ignoreCase = true) || check.title.contains("root", ignoreCase = true) || check.title.contains("wallet", ignoreCase = true) -> af.shizuku.manager.knowledgebase.KnowledgebaseRegistry.TOPIC_ROOT_COMPAT
-                    else -> af.shizuku.manager.knowledgebase.KnowledgebaseRegistry.TOPIC_BATTERY_OEM
-                }
             holder.itemView.setOnClickListener {
                 af.shizuku.manager.utils.HapticUtils
                     .tap(it)
                 af.shizuku.manager.knowledgebase.KnowledgebaseHelper
-                    .show(context, topic)
+                    .showForCheck(context, check.topicId, check.lead)
             }
 
-            if (check.onFix != null) {
+            val split = check.onFix != null && check.onQuickFix != null && ShizukuSettings.isExpressiveControlsPreviewEnabled()
+            holder.binding.splitFix.visibility = if (split) View.VISIBLE else View.GONE
+            if (split) {
+                holder.binding.btnFix.visibility = View.GONE
+                holder.binding.splitFixRun.setText(check.actionLabelRes)
+                holder.binding.splitFixRun.setOnClickListener { check.onQuickFix.invoke() }
+                holder.binding.splitFixMenu.isChecked = false
+                holder.binding.splitFixMenu.setOnClickListener { anchor ->
+                    val popup = androidx.appcompat.widget.PopupMenu(context, anchor)
+                    popup.menu.add(0, 1, 0, R.string.doctor_split_choose_steps)
+                    popup.menu.add(0, 2, 1, R.string.wallet_repair_learn_more)
+                    popup.setOnMenuItemClickListener { menuItem ->
+                        when (menuItem.itemId) {
+                            1 -> check.onFix.invoke()
+                            else ->
+                                af.shizuku.manager.knowledgebase.KnowledgebaseHelper
+                                    .showForCheck(context, check.topicId, check.lead)
+                        }
+                        true
+                    }
+                    // The chevron flips while the menu is open, like the M3 split button.
+                    popup.setOnDismissListener { holder.binding.splitFixMenu.isChecked = false }
+                    popup.show()
+                }
+            } else if (check.onFix != null) {
                 holder.binding.btnFix.visibility = View.VISIBLE
+                holder.binding.btnFix.setText(check.actionLabelRes)
                 holder.binding.btnFix.setOnClickListener { check.onFix.invoke() }
             } else {
                 holder.binding.btnFix.visibility = View.GONE

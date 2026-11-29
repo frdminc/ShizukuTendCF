@@ -14,6 +14,11 @@ on:
 
 # TODO: restore the Gitleaks job (gitleaks/gitleaks-action@v2) once the org has a
 # GITLEAKS_LICENSE secret; without it the job fails on every push (removed 2026-10-03).
+# Read-only token by default; a job that needs more asks for it itself.
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   trufflehog:
     name: TruffleHog
@@ -23,7 +28,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: TruffleHog Secret Scanner
-        uses: trufflesecurity/trufflehog@31ce31ee1abbcc7dc8eee5764c17121c3044c8b2 # v3.99.7
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           path: ./
           extra_args: --debug --only-verified

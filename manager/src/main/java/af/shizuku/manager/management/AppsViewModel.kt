@@ -20,6 +20,12 @@ enum class SortOrder { NAME_ASC, LAST_INSTALLED, LAST_UPDATED, GRANTED_FIRST }
 
 enum class FilterState { ALL, GRANTED, DENIED, HIDDEN }
 
+/** An All-apps list whose first [allowedCount] apps are allowed; the adapter shows them as two groups. */
+class GroupedApps(
+    apps: List<PackageInfo>,
+    val allowedCount: Int,
+) : ArrayList<PackageInfo>(apps)
+
 class AppsViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -41,6 +47,17 @@ class AppsViewModel(
     /** The chosen order runs the other way (Z–A, oldest first, not granted first). */
     var sortReversed: Boolean = prefs.getBoolean(KEY_SORT_REVERSED, false)
         private set
+
+    /** The "Group" pill: All apps split into Allowed / Not allowed. Off by default. */
+    var groupByAccess: Boolean = prefs.getBoolean(KEY_GROUP_BY_ACCESS, false)
+        private set
+
+    fun setGroupByAccess(grouped: Boolean) {
+        if (grouped == groupByAccess) return
+        groupByAccess = grouped
+        prefs.edit().putBoolean(KEY_GROUP_BY_ACCESS, grouped).apply()
+        applyFiltersAndSort()
+    }
 
     var filterState: FilterState = FilterState.ALL
         private set
@@ -199,6 +216,11 @@ class AppsViewModel(
         }
     }
 
+    /** Re-sorts the All list after a grant change so the app moves to its new group. */
+    fun regroup() {
+        if (filterState == FilterState.ALL && groupByAccess) applyFiltersAndSort()
+    }
+
     private fun applyFiltersAndSort() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -247,7 +269,16 @@ class AppsViewModel(
                         // Granted apps first, alphabetical within each group.
                         SortOrder.GRANTED_FIRST -> compareByDescending<PackageInfo> { granted(it) }.then(byName)
                     }
-                val list = filtered.sortedWith(if (sortReversed) comparator.reversed() else comparator)
+                val order = if (sortReversed) comparator.reversed() else comparator
+                // All apps with the Group pill on: allowed ones first, each group in the chosen
+                // order. The split travels with the list (GroupedApps) because passes can overlap.
+                val list =
+                    if (filterState == FilterState.ALL && groupByAccess) {
+                        val (allowed, others) = filtered.partition { granted(it) }
+                        GroupedApps(allowed.sortedWith(order) + others.sortedWith(order), allowed.size)
+                    } else {
+                        filtered.sortedWith(order)
+                    }
                 _packages.postValue(Resource.success(list))
             } catch (e: Throwable) {
                 _packages.postValue(Resource.error(e, null))
@@ -259,5 +290,6 @@ class AppsViewModel(
         private const val KEY_HIDDEN = "hidden_packages"
         private const val KEY_SORT = "app_list_sort_order"
         private const val KEY_SORT_REVERSED = "app_list_sort_reversed"
+        private const val KEY_GROUP_BY_ACCESS = "app_list_group_by_access"
     }
 }

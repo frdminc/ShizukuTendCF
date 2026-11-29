@@ -50,6 +50,57 @@ class UpdateManager(
         const val ACTION_SIGNATURE_MISMATCH = "af.shizuku.manager.action.SIGNATURE_MISMATCH"
         const val EXTRA_UPDATE_FILE_PATH = "af.shizuku.manager.extra.UPDATE_FILE_PATH"
         const val EXTRA_UPDATE_VERSION_NAME = "af.shizuku.manager.extra.UPDATE_VERSION_NAME"
+
+        // The APK a signature-mismatch notification points at. The activities that receive these
+        // actions are exported, so the path in the intent is only trusted when it matches what this
+        // app downloaded, byte for byte (private prefs; not part of settings backup or sync).
+        private const val PENDING_PREFS = "update_pending"
+        private const val KEY_PENDING_PATH = "path"
+        private const val KEY_PENDING_SHA256 = "sha256"
+
+        fun sha256(file: File): String? =
+            try {
+                val md = java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        md.update(buf, 0, n)
+                    }
+                }
+                md.digest().joinToString("") { "%02x".format(it) }
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Could not hash %s", file.name)
+                null
+            }
+
+        private fun rememberPendingUpdate(
+            context: Context,
+            file: File,
+        ) {
+            val hash = sha256(file) ?: return
+            // applicationContext on both sides, so writer and reader always open the same file.
+            context.applicationContext
+                .getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PENDING_PATH, file.canonicalPath)
+                .putString(KEY_PENDING_SHA256, hash)
+                .apply()
+        }
+
+        /** The SHA-256 of [file] when it is the update this app downloaded and notified about, else null. Reads the file. */
+        fun pendingUpdateHash(
+            context: Context,
+            file: File,
+        ): String? {
+            val prefs = context.applicationContext.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+            val path = prefs.getString(KEY_PENDING_PATH, null) ?: return null
+            val expected = prefs.getString(KEY_PENDING_SHA256, null) ?: return null
+            val canonical = runCatching { file.canonicalPath }.getOrNull() ?: return null
+            if (canonical != path) return null
+            return sha256(file)?.takeIf { it == expected }
+        }
     }
 
     sealed class UpdateState {
@@ -460,9 +511,19 @@ class UpdateManager(
                     is InstallResult.NeedsSystemInstaller -> {
                         launchSystemInstaller(result.file)
                     }
+                    is InstallResult.Failed -> {
+                        // The system installer would hit the same wall and only say "App not
+                        // installed", so name the real reason when we know it.
+                        val blocked = describeBlockedInstall(result.message)
+                        if (blocked != null) {
+                            _state.value = UpdateState.Error(blocked)
+                            showInstallBlockedNotification(blocked)
+                        } else {
+                            showInstallNotification(readyApk, versionName)
+                        }
+                    }
                     is InstallResult.SignatureMismatchCanMigrate,
                     is InstallResult.SignatureMismatchManualRequired,
-                    is InstallResult.Failed,
                     -> {
                         showInstallNotification(readyApk, versionName)
                     }
@@ -513,21 +574,20 @@ class UpdateManager(
                 }
 
                 // 60 s covers piping a multi-MB APK over Shizuku stdin + pm install processing.
-                val installed =
-                    withTimeoutOrNull(60_000) {
-                        when {
-                            isRoot -> installViaRoot(file)
-                            // Shell UID 2000 cannot read app storage on Android 11+; the bytes are
-                            // piped to pm install via stdin instead.
-                            hasShizuku -> installViaShizukuStdin(file)
-                            else -> null
+                withTimeoutOrNull(60_000) {
+                    when {
+                        isRoot -> if (installViaRoot(file)) InstallResult.Success else InstallResult.NeedsSystemInstaller(file)
+                        hasShizuku -> {
+                            val failure = installViaShizukuStdin(file)
+                            when {
+                                failure == null -> InstallResult.Success
+                                describeBlockedInstall(failure) != null -> InstallResult.Failed(failure)
+                                else -> InstallResult.NeedsSystemInstaller(file)
+                            }
                         }
+                        else -> InstallResult.NeedsSystemInstaller(file)
                     }
-                when (installed) {
-                    true -> InstallResult.Success
-                    // No privileged route, or it failed or timed out: the system installer prompt.
-                    else -> InstallResult.NeedsSystemInstaller(file)
-                }
+                } ?: InstallResult.NeedsSystemInstaller(file)
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "performSmartInstall failed unexpectedly")
                 InstallResult.Failed(e.message ?: "Unknown installation error")
@@ -644,6 +704,8 @@ class UpdateManager(
 
             // A mismatch always goes to the manual-reinstall explanation, never to the migrate
             // (uninstall-and-reinstall) dialog.
+            // Hashing a ~20 MB APK: off the main thread. Done well before anyone can tap the notification.
+            if (!signaturesMatch) scope.launch(Dispatchers.IO) { rememberPendingUpdate(context, file) }
             val installIntent =
                 if (!signaturesMatch) {
                     Intent(context, af.shizuku.manager.home.HomeActivity::class.java).apply {
@@ -749,10 +811,47 @@ class UpdateManager(
     }
 
     /**
-     * Reads the APK in the app process and streams it to `pm install` via Shizuku stdin,
-     * sidestepping Android 11+ scoped-storage restrictions on shell UID 2000.
+     * Plain-language text for `pm install` failures that no installer can get past, or null when
+     * trying the system installer is still worth it.
      */
-    private fun installViaShizukuStdin(file: File): Boolean {
+    private fun describeBlockedInstall(pmOutput: String): String? {
+        val code = Regex("INSTALL_FAILED_[A-Z_]+").find(pmOutput)?.value ?: return null
+        val otherPackage = Regex("""(?:already used by|already owned by) ([\w.]+)""").find(pmOutput)?.groupValues?.get(1)
+        val otherLabel =
+            otherPackage?.let { pkg ->
+                runCatching {
+                    context.packageManager
+                        .getApplicationInfo(pkg, 0)
+                        .loadLabel(context.packageManager)
+                        .toString()
+                }.getOrDefault(pkg)
+            } ?: context.getString(R.string.update_install_blocked_unknown_app)
+        return when (code) {
+            "INSTALL_FAILED_CONFLICTING_PROVIDER",
+            "INSTALL_FAILED_DUPLICATE_PERMISSION",
+            -> context.getString(R.string.update_install_blocked_conflict, otherLabel)
+            "INSTALL_FAILED_INSUFFICIENT_STORAGE" -> context.getString(R.string.update_download_failed_storage)
+            else -> null
+        }
+    }
+
+    private fun showInstallBlockedNotification(message: String) {
+        val notification =
+            NotificationCompat
+                .Builder(context, NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_icon)
+                .setContentTitle(context.getString(R.string.update_install_blocked_title))
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .build()
+        notificationManager.notify(NOTIFICATION_ID + 2, notification)
+    }
+
+    // Returns null on success, else the "Failure ..." line pm printed.
+    private fun installViaShizukuStdin(file: File): String? {
         return try {
             val apkBytes = file.readBytes()
             val script =
@@ -762,7 +861,7 @@ class UpdateManager(
                 Shizuku.newProcess(arrayOf("sh", "-c", script), null, null)
                     ?: run {
                         Timber.tag(TAG).w("Shizuku.newProcess returned null")
-                        return false
+                        return "Shizuku install failed"
                     }
             process.outputStream.use { it.write(apkBytes) }
             val output = process.inputStream.bufferedReader().readText()
@@ -776,13 +875,14 @@ class UpdateManager(
             val success = exitCode == 0
             if (success) {
                 Timber.tag(TAG).i("Shizuku stdin install succeeded")
+                null
             } else {
                 Timber.tag(TAG).w("Shizuku stdin install failed (exit=$exitCode): $output")
+                output.lineSequence().firstOrNull { it.startsWith("Failure") } ?: "Shizuku install failed"
             }
-            success
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "installViaShizukuStdin failed")
-            false
+            "Shizuku install failed"
         }
     }
 

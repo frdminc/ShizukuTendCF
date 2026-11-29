@@ -72,22 +72,56 @@
 
     <string-array name="corner_rounding_entries">
         <item>@string/corner_style_sharp</item>
+        <item>Compact — 8dp</item>
+        <item>Subtle — 14dp</item>
         <item>Gentle — 20dp</item>
+        <item>Moderate — 24dp</item>
         <item>Standard — 28dp</item>
         <item>Enhanced — 32dp (Default)</item>
         <item>Large — 36dp</item>
+        <item>Expanded — 40dp</item>
         <item>Maximum — 44dp</item>
+        <item>Ultra / Pill — 52dp</item>
         <item>System Default</item>
     </string-array>
 
     <string-array name="corner_rounding_values" translatable="false">
         <item>sharp</item>
+        <item>compact</item>
+        <item>subtle</item>
         <item>gentle</item>
+        <item>moderate</item>
         <item>standard</item>
         <item>default</item>
         <item>large</item>
+        <item>expanded</item>
         <item>maximum</item>
+        <item>ultra</item>
         <item>system</item>
+    </string-array>
+
+    <string-array name="activity_log_mode_entries">
+        <item>@string/activity_log_mode_off</item>
+        <item>@string/activity_log_mode_on</item>
+        <item>@string/activity_log_mode_on_home</item>
+    </string-array>
+
+    <string-array name="activity_log_mode_values" translatable="false">
+        <item>off</item>
+        <item>on</item>
+        <item>on_home</item>
+    </string-array>
+
+    <string-array name="update_mode_entries">
+        <item>@string/update_mode_off</item>
+        <item>@string/update_mode_check</item>
+        <item>@string/update_mode_install</item>
+    </string-array>
+
+    <string-array name="update_mode_values" translatable="false">
+        <item>off</item>
+        <item>check</item>
+        <item>install</item>
     </string-array>
 
     <string-array name="update_channel_entries">
@@ -199,6 +233,16 @@
         <item>system</item>
         <item>always</item>
     </string-array>
+    <string-array name="apps_dock_styles">
+        <item>@string/settings_apps_dock_style_card</item>
+        <item>@string/settings_apps_dock_style_floating</item>
+        <item>@string/settings_apps_dock_style_docked</item>
+    </string-array>
+    <string-array name="apps_dock_styles_value" translatable="false">
+        <item>card</item>
+        <item>floating</item>
+        <item>docked</item>
+    </string-array>
     <string-array name="floating_nav_styles">
         <item>@string/settings_floating_nav_style_floating</item>
         <item>@string/settings_floating_nav_style_docked</item>
@@ -219,10 +263,34 @@
         <item>apps</item>
         <item>hub</item>
     </string-array>
+    <string-array name="assistant_levels">
+        <item>@string/settings_assistant_level_off</item>
+        <item>@string/settings_assistant_level_quiet</item>
+        <item>@string/settings_assistant_level_balanced</item>
+        <item>@string/settings_assistant_level_active</item>
+    </string-array>
+    <string-array name="assistant_levels_values" translatable="false">
+        <item>off</item>
+        <item>quiet</item>
+        <item>balanced</item>
+        <item>active</item>
+    </string-array>
     <string-array name="helper_notifications">
         <item>@string/settings_helper_notifications_off</item>
         <item>@string/settings_helper_notifications_stopped</item>
         <item>@string/settings_helper_notifications_all</item>
+    </string-array>
+    <string-array name="update_check_interval_entries">
+        <item>@string/settings_update_check_interval_open</item>
+        <item>@string/settings_update_check_interval_6h</item>
+        <item>@string/settings_update_check_interval_12h</item>
+        <item>@string/settings_update_check_interval_daily</item>
+    </string-array>
+    <string-array name="update_check_interval_values" translatable="false">
+        <item>0</item>
+        <item>6</item>
+        <item>12</item>
+        <item>24</item>
     </string-array>
     <string-array name="helper_notifications_values" translatable="false">
         <item>off</item>
@@ -252,5 +320,60 @@
         <item>standard</item>
         <item>icon_switch</item>
         <item>shape_thumb</item>
+    </string-array>
+    <string-array name="animations_modes">
+        <item>@string/settings_animations_off</item>
+        <item>@string/settings_animations_system</item>
+        <item>@string/settings_animations_custom</item>
+    </string-array>
+    <string-array name="animations_modes_value" translatable="false">
+        <item>off</item>
+        <item>system</item>
+        <item>custom</item>
+    </string-array>
+    <string-array name="status_outline_modes">
+        <item>@string/settings_status_outline_off</item>
+        <item>@string/settings_status_outline_theme</item>
+        <item>@string/settings_status_outline_status</item>
+    </string-array>
+    <string-array name="status_outline_modes_value" translatable="false">
+        <item>off</item>
+        <item>material</item>
+        <item>status</item>
+    </string-array>
+    <string-array name="app_details_mode_entries">
+        <item>@string/app_details_mode_off</item>
+        <item>@string/app_details_mode_on</item>
+        <item>@string/app_details_mode_hints</item>
+    </string-array>
+    <string-array name="app_details_mode_values" translatable="false">
+        <item>off</item>
+        <item>on</item>
+        <item>hints</item>
+    </string-array>
+    <string-array name="plus_log_access_entries">
+        <item>@string/plus_log_access_off</item>
+        <item>@string/plus_log_access_own</item>
+        <item>@string/plus_log_access_all</item>
+    </string-array>
+    <string-array name="plus_log_access_values" translatable="false">
+        <item>off</item>
+        <item>own</item>
+        <item>all</item>
+    </string-array>
+
+    <string-array name="adb_auth_timeout_entries">
+        <item>@string/adb_auth_timeout_system</item>
+        <item>@string/adb_auth_timeout_1d</item>
+        <item>@string/adb_auth_timeout_7d</item>
+        <item>@string/adb_auth_timeout_30d</item>
+        <item>@string/adb_auth_timeout_never</item>
+    </string-array>
+    <string-array name="adb_auth_timeout_values" translatable="false">
+        <item>system</item>
+        <item>24</item>
+        <item>168</item>
+        <item>720</item>
+        <item>never</item>
     </string-array>
 </resources>

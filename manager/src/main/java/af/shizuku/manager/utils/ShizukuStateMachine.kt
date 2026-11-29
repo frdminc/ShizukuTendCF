@@ -54,6 +54,13 @@ object ShizukuStateMachine {
     // Main-thread deliveries posted but not yet run. While any are queued, a transition made on the
     // main thread queues behind them instead of running inline, so listeners see states in order.
     private val queuedMainDeliveries = AtomicInteger(0)
+
+    // Resolve the main-thread registrations at dispatch time so removed listeners stay removed.
+    private val mainDelivery =
+        StateDelivery(
+            Iterable { listeners.asSequence().filter { it.onMainThread }.map { it.listener }.iterator() },
+            { state.get() },
+        ) { e, s -> Timber.tag("ShizukuStateMachine").e(e, "State listener failed on %s", s) }
     private val startingTimestamp =
         java.util.concurrent.atomic
             .AtomicLong(0L)
@@ -133,6 +140,7 @@ object ShizukuStateMachine {
                 // the start notification follows this state machine's flow, so it comes back
                 // when the server stops.
                 binderReceivedThisProcess.set(true)
+                serverRejectsManager = false
                 set(State.RUNNING)
                 // The state may already have been RUNNING (update() saw the binder first), in
                 // which case the transition above recorded nothing: note the new server here too.
@@ -142,6 +150,14 @@ object ShizukuStateMachine {
                 // runs with defaults the user changed.
                 af.shizuku.manager.ShizukuSettings
                     .syncAllPlusFeaturesToServer()
+                // Undo a "setup not complete" left behind by an owner activation that was killed
+                // half way (OwnerActivation).
+                runCatching { ShizukuApplication.appContext }.getOrNull()?.let { ctx ->
+                    Thread {
+                        af.shizuku.manager.admin.OwnerActivation
+                            .recoverStuckSetup(ctx)
+                    }.start()
+                }
             },
         )
         Shizuku.addBinderDeadListener(
@@ -554,14 +570,33 @@ object ShizukuStateMachine {
     fun isRunning(): Boolean = get() == State.RUNNING
 
     /**
+     * Set when the running server refused a manager-only call with "is not manager": it belongs to
+     * another Shizuku app or an older build, so every privileged call fails while the UI says
+     * connected. Cleared when a new binder arrives. Raising it calls [onServerRejectsManager] on the
+     * main thread, since it flips after RUNNING was already announced.
+     */
+    @Volatile
+    var serverRejectsManager = false
+        set(value) {
+            val raised = value && !field
+            field = value
+            if (raised) android.os.Handler(android.os.Looper.getMainLooper()).post { onServerRejectsManager?.invoke() }
+        }
+
+    @Volatile
+    var onServerRejectsManager: (() -> Unit)? = null
+
+    /**
      * True when the running privileged server was started by an app build older than the one now
      * installed — i.e. the app was updated but the server (a separate long-lived process) is still
      * running the old code. The binder wire protocol can differ across versions, so this can
      * silently break connections for third-party apps until the service is restarted. Returns false
      * when the starting build is unknown (0, e.g. server predates this tracking) or already current.
+     * Also true when the server rejects this app as its manager ([serverRejectsManager]).
      */
     fun isServerVersionSkewed(): Boolean {
         if (!isRunning()) return false
+        if (serverRejectsManager) return true
         val startedBuild = ShizukuSettings.getServerStartedBuild()
         return startedBuild in 1 until BuildConfig.VERSION_CODE
     }
@@ -625,7 +660,7 @@ object ShizukuStateMachine {
         if (listeners.any { it.onMainThread }) {
             // Read the list when the delivery runs: a listener removed meanwhile (a destroyed
             // activity's) is not called, one added meanwhile already had the current state.
-            runOnMainThread { listeners.forEach { if (it.onMainThread) notify(it.listener, newState) } }
+            runOnMainThread { mainDelivery.deliver(newState) }
         }
     }
 

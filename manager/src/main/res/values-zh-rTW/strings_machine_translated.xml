@@ -28,8 +28,6 @@
     <string name="settings_bold_typography">粗體字型</string>
     <string name="settings_expanded_headers">展開式區段標題</string>
     <string name="settings_corner_rounding_override">圓角程度</string>
-    <string name="settings_follow_system_animations">跟隨系統動畫</string>
-    <string name="settings_follow_system_animations_summary">遵循裝置在開發人員選項中的動畫速度設定</string>
     <string name="settings_icon_color_mode">雙色調圖示色彩</string>
     <string name="settings_icon_color_mode_summary">雙色調圖示背景的著色方式</string>
     <string name="home_status_service_not_running_summary">%1$s 已停止</string>
@@ -111,7 +109,6 @@
     <string name="app_management_sort_last_installed">最近安裝</string>
     <string name="app_management_sort_last_updated">最近更新</string>
     <string name="app_management_item_summary_partial_root">⚠ 部分支援——部分功能仍需要具備 root 的 Shizuku</string>
-    <string name="app_management_item_summary_requires_plus">* 需要 Shizuku+ 增強 API</string>
     <string name="app_management_bulk_grant">授予所選項目</string>
     <string name="app_management_bulk_revoke">撤銷所選項目</string>
     <string name="app_management_bulk_hide">隱藏所選項目</string>
@@ -183,8 +180,6 @@
     <string name="dhizuku_device_owner_desc">Dhizuku 模式需要此項目，才能與已授權的應用程式共用裝置擁有者權限。</string>
     <string name="dhizuku_device_owner_enabled">Dhizuku 裝置擁有者已啟用</string>
     <string name="dhizuku_device_owner_disabled">Dhizuku 裝置擁有者已停用</string>
-    <string name="settings_enhanced_api">Shizuku+ 增強 API</string>
-    <string name="settings_enhanced_api_summary">為進階使用者啟用進階系統介面。所有 Shizuku+ 專屬功能都需要此項目。</string>
     <string name="settings_themed_icon">主題應用程式圖示</string>
     <string name="settings_themed_icon_summary">當啟動器支援主題圖示時，使用 Shizuku+ 圖示的 Material You 著色版本。</string>
     <string name="settings_themed_icon_open_settings">開啟圖示設定</string>
@@ -225,7 +220,6 @@
     <string name="settings_ai_automation_experimental">實驗性 AI 自動化</string>
     <string name="settings_ai_automation_experimental_summary">啟用手勢模擬、像素擷取與文字注入，以進行 AI 驅動的自動化</string>
     <string name="settings_keystore_fallback">軟體 KeyStore 備援</string>
-    <string name="settings_keystore_fallback_summary">當硬體 KeyStore 失敗時（例如 Samsung Knox），以軟體 AES 金鑰加密並快取 ADB RSA 金鑰。可減少配對提示，但會降低安全性。</string>
     <string name="settings_samsung_uid_escalation">Samsung 系統 UID 提權</string>
     <string name="settings_display_tuner_plus_title">顯示調校器</string>
     <string name="settings_device_control_home_title">裝置控制主畫面卡片</string>
@@ -269,7 +263,6 @@
     <string name="help_network_governor_plus_detail">網路管理器提供對 INetworkPolicyManager 與私人 DNS 設定的特權存取。它可針對個別應用程式強制執行 POLICY_REJECT_ALL，提供穩固的系統層級防火牆，即使在 Wi-Fi 與 5G 連線上、沒有啟用 VPN 通道時也能運作。</string>
     <string name="help_activity_manager_plus_title">關於深度程序控制</string>
     <string name="help_activity_manager_plus_detail">深度程序控制讓伺服器能繞過標準的應用程式休眠與待命限制。它可以強制應用程式進入 RESTRICTED 待命群組，或執行真正的 deepForceStop（終止所有服務與背景工作），這對積極省電的工具而言至關重要。</string>
-    <string name="settings_plus_category_developer">開發人員選項（實驗性）</string>
     <string name="settings_root_magisk_mocking">Magisk 環境模擬</string>
     <string name="settings_root_magisk_mocking_summary">偽造 Magisk 二進位檔、屬性與內部資料夾，以騙過會偵測 root 的應用程式。</string>
     <string name="settings_root_auto_grant">自動核准橋接</string>
@@ -286,10 +279,8 @@
     <string name="help_root_file_interceptor_detail">當應用程式使用標準 shell 將檔案複製到 /data/data 時，常會遺失擁有者與 SELinux 內容。此模組會自動加入 --preserve=all 等旗標，以維持檔案完整性並避免應用程式當機。</string>
     <string name="help_root_busybox_title">關於 BusyBox 模擬</string>
     <string name="help_root_busybox_detail">BusyBox 是 root 裝置上常見的 Unix 工具集。部分較舊的 root 應用程式會在執行邏輯前檢查它是否存在。此模組會為 busybox 指令回傳模擬的成功回應。</string>
-    <string name="settings_vector_summary">啟用硬體加速的向量繪製，以提升圖形效能</string>
     <string name="settings_experimental_root_summary">透過 Shizuku 啟用 root 型操作的相容層</string>
     <string name="settings_spoof_device_summary">向應用程式回報不同的裝置型號，以利相容性或測試</string>
-    <string name="settings_vector_experimental">向量加速</string>
     <string name="settings_experimental_root_experimental">實驗性 Root 相容性</string>
     <string name="settings_spoof_device_experimental">偽造裝置身分</string>
     <string name="settings_open_source_licenses">開放原始碼授權</string>
@@ -378,13 +369,7 @@
     <string name="doctor_check_local_network">區域網路存取</string>
     <string name="doctor_tip_local_network"><b>區域網路存取 (%1$s)</b>：Android 16/17 需要此權限才能探索並連線至無線偵錯服務。沒有它的話，Shizuku+ 會在 ADB 模式下無聲地啟動失敗。點按「修復」即可授予。</string>
     <string name="doctor_button_fix">修復</string>
-    <string name="doctor_check_wallet_integrity">Google 錢包與 Play Integrity</string>
-    <string name="doctor_wallet_ok">通過完整性檢查（無 root 殘留）</string>
     <string name="doctor_wallet_risk_tmp_su">安全風險（偵測到 su 二進位檔）</string>
-    <string name="doctor_wallet_risk_magisk">安全風險（Magisk 模擬已啟用）</string>
-    <string name="doctor_wallet_risk_busybox">安全風險（BusyBox 模擬已啟用）</string>
-    <string name="doctor_wallet_risk_spoof">證明風險（裝置偽造已啟用）</string>
-    <string name="doctor_tip_wallet_integrity">Google 錢包與銀行應用程式：偵測到的 root 殘留物，或啟用中的 Magisk/BusyBox 模擬，會導致「裝置不符合安全標準」錯誤。請執行一鍵修復以清除 su 二進位檔並恢復合規。</string>
     <string name="doctor_fix_wallet_success">完成。目前以 root 執行——Play Integrity 判定檔案已直接從 GMS 刪除。請開啟 Google 錢包，應可立即使用。</string>
     <string name="doctor_fix_wallet_success_adb_mode">完成。Shizuku 正以 ADB shell 模式執行，因此無法刪除磁碟上的 Play Integrity 判定檔案（只有 root 才能存取 GMS 的資料目錄）。\n\n改為執行以下動作：\n• 已終止 DroidGuard 程序（清除記憶體中的判定）\n• 已停止 GMS\n• 已嘗試覆寫 Play Integrity TTL（促使 GMS 立即重新證明）\n• 已要求重新暖機證明（觸發 DroidGuard 以乾淨裝置重新評估）\n• 已清除錢包資料（強制以全新 nonce 發出新的完整性要求）\n• 已重新確認 NFC 付款路由\n\n請現在嘗試開啟錢包，應可立即恢復。若仍遭封鎖，請點按下方的「清除 Play 服務資料」以確保立即恢復（之後需要重新登入 Google）。</string>
     <string name="doctor_fix_wallet_success_no_shizuku">完成。Shizuku 未在執行，因此只能停止錢包本身——GMS 快取的 Play Integrity 判定仍然有效。\n\n判定自然過期後，錢包應會在約 1 小時內自行恢復。若要立即恢復，請點按下方的「清除 Play 服務資料」（之後需要重新登入 Google）。\n\n為避免下次再發生，請在停用 root 功能前確認 Shizuku 正在執行——這樣可進行更徹底的清理。</string>
@@ -512,7 +497,6 @@
     <string name="activity_log_type_other">事件</string>
     <string name="settings_diagnostics_enabled">設定診斷</string>
     <string name="settings_diagnostics_enabled_summary">主動掃描設定中的衝突與異常</string>
-    <string name="settings_verify_apk_fdroid_title">F-Droid / IzzyOnDroid 索引</string>
     <string name="settings_custom_accent_title">自訂強調色</string>
     <string name="settings_behavior_category_startup">啟動與復原</string>
     <string name="settings_advanced_category_diagnostics">診斷</string>
@@ -521,7 +505,6 @@
     <string name="settings_personalization_category_shape_style">形狀與圖示樣式</string>
     <string name="settings_personalization_category_home_screen">主畫面</string>
     <string name="settings_personalization_category_language">語言</string>
-    <string name="settings_plus_category_system_performance">系統與效能</string>
     <string name="settings_plus_category_security_access">安全性與存取</string>
     <string name="settings_plus_category_backup_restore">備份與還原</string>
     <string name="settings_root_category_stock_compat">原版 Shizuku 相容性</string>
@@ -554,7 +537,6 @@
     <string name="settings_developer_category_debug">偵錯與診斷</string>
     <string name="settings_plus_category_device_owner_tools">裝置擁有者工具</string>
     <string name="settings_developer_options">開發人員選項</string>
-    <string name="settings_developer_options_summary">虛擬化、裝置偽造與實驗性功能</string>
     <string name="settings_auto_update_title">自動檢查更新</string>
     <string name="settings_auto_update_summary">應用程式啟動時自動檢查新版本</string>
     <string name="settings_auto_install_title">自動安裝更新</string>
@@ -663,10 +645,8 @@
     <string name="dhizuku_clear_owner_failure">無法移除裝置擁有者狀態。服務可能需要先執行。</string>
     <string name="dialog_notif_permission_denied">通知權限遭拒。您可以在設定中啟用，或改用手動配對。</string>
     <string name="settings_shadow_binder_hidden_packages">隱藏的套件</string>
-    <string name="settings_shadow_binder_hidden_packages_summary">要對其他應用程式隱藏的套件名稱清單，以逗號分隔。若同時安裝了原版 Shizuku 與 Shizuku+，請將兩者都加入（moe.shizuku.privileged.api、af.shizuku.manager）以避免衝突。</string>
     <string name="settings_automation_trusted_networks">信任的網路</string>
     <string name="settings_automation_auto_hide_packages">前景執行時自動隱藏</string>
-    <string name="settings_automation_auto_hide_packages_summary">僅在這些應用程式開啟期間，才會自動加入 Shadow Binder 的隱藏清單（疊加於上方的隱藏套件清單之上）。留空則改為手動管理隱藏套件。</string>
     <string name="settings_companion_mode">顯示 Companion 卡片</string>
     <string name="settings_companion_mode_summary">顯示可快速開啟原版 Shizuku 的卡片。注意：同一時間只能執行一個 Shizuku 服務——請用它在兩者之間切換。</string>
     <string name="settings_companion_fallback">當機備援</string>
@@ -680,7 +660,6 @@
     <string name="app_management_search_hint">搜尋應用程式</string>
     <string name="verify_virustotal_key_title">VirusTotal API 金鑰</string>
     <string name="verify_virustotal_key_required">使用 VirusTotal 掃描需要 API 金鑰</string>
-    <string name="verify_pithus_key_title">Pithus API 金鑰（選填）</string>
     <string name="verify_api_key_hint">點按以輸入 API 金鑰</string>
     <string name="verify_api_key_configured">已儲存 API 金鑰 · 點按以更新</string>
     <string name="verify_get_api_key">取得 API 金鑰</string>
@@ -841,7 +820,6 @@
     <string name="device_control_shutdown_confirm">確定要關閉裝置嗎？</string>
     <string name="nav_back">返回</string>
     <string name="help_stealth_mode_title">隱形模式</string>
-    <string name="help_stealth_mode_detail">在 Binder 層級攔截 PackageManager 查詢，並對 ShizukuPlus 與 Shizuku 套件回傳「未安裝」。使用 PM 偵測 root 工具的應用程式（銀行應用程式、DRM 檢查）將找不到它們。注意：這只會在 PackageManager 查詢中隱藏它們——直接檢查 Android 設定的應用程式仍能看到開發人員模式與 USB 偵錯。</string>
     <string name="corner_style_sharp">尖角 / 平面</string>
     <string name="home_permission_manager_title">權限管理員</string>
     <string name="home_permission_manager_summary">無需 root 即可為任何應用程式授予 shell 層級權限</string>

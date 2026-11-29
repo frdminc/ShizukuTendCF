@@ -28,8 +28,6 @@
     <string name="settings_bold_typography">Tipografi Tebal</string>
     <string name="settings_expanded_headers">Header Bagian Diperluas</string>
     <string name="settings_corner_rounding_override">Kebulatan Sudut</string>
-    <string name="settings_follow_system_animations">Ikuti Animasi Sistem</string>
-    <string name="settings_follow_system_animations_summary">Patuhi pengaturan kecepatan animasi perangkat Anda dari Opsi Pengembang</string>
     <string name="settings_icon_color_mode">Warna Ikon Dua Nada</string>
     <string name="settings_icon_color_mode_summary">Cara pewarnaan latar belakang ikon Dua Nada</string>
     <string name="home_status_service_not_running_summary">%1$s berhenti</string>
@@ -111,7 +109,6 @@
     <string name="app_management_sort_last_installed">Terakhir dipasang</string>
     <string name="app_management_sort_last_updated">Terakhir diperbarui</string>
     <string name="app_management_item_summary_partial_root">⚠ Didukung sebagian — beberapa fungsi masih memerlukan Shizuku dengan root</string>
-    <string name="app_management_item_summary_requires_plus">* memerlukan API Lanjutan Shizuku+</string>
     <string name="app_management_bulk_grant">Berikan yang dipilih</string>
     <string name="app_management_bulk_revoke">Cabut yang dipilih</string>
     <string name="app_management_bulk_hide">Sembunyikan yang dipilih</string>
@@ -184,8 +181,6 @@
     <string name="dhizuku_device_owner_desc">Diperlukan agar Mode Dhizuku dapat membagikan hak istimewa Device Owner kepada aplikasi yang diizinkan.</string>
     <string name="dhizuku_device_owner_enabled">Dhizuku Device Owner Diaktifkan</string>
     <string name="dhizuku_device_owner_disabled">Dhizuku Device Owner Dinonaktifkan</string>
-    <string name="settings_enhanced_api">API Lanjutan Shizuku+</string>
-    <string name="settings_enhanced_api_summary">Aktifkan antarmuka sistem lanjutan untuk pengguna mahir. Diperlukan untuk semua fitur eksklusif Shizuku+.</string>
     <string name="settings_themed_icon">Ikon aplikasi bertema</string>
     <string name="settings_themed_icon_summary">Gunakan ikon Shizuku+ versi Material You yang diwarnai saat peluncur Anda mendukung ikon bertema.</string>
     <string name="settings_themed_icon_open_settings">Buka pengaturan ikon</string>
@@ -226,7 +221,6 @@
     <string name="settings_ai_automation_experimental">Otomatisasi AI Eksperimental</string>
     <string name="settings_ai_automation_experimental_summary">Aktifkan simulasi gestur, pengambilan piksel, dan injeksi teks untuk otomatisasi berbasis AI</string>
     <string name="settings_keystore_fallback">Cadangan KeyStore Perangkat Lunak</string>
-    <string name="settings_keystore_fallback_summary">Simpan kunci RSA ADB yang dienkripsi dengan kunci AES perangkat lunak saat KeyStore perangkat keras gagal (mis. Samsung Knox). Mengurangi permintaan pairing tetapi menurunkan keamanan.</string>
     <string name="settings_samsung_uid_escalation">Eskalasi UID Sistem Samsung</string>
     <string name="settings_samsung_uid_escalation_summary">Coba eskalasi ke UID 1000 (sistem) menggunakan exploit khusus untuk perangkat Samsung yang belum ditambal (oleh pascua28). Gunakan dengan risiko Anda sendiri.</string>
     <string name="settings_display_tuner_plus_title">Penyetel Layar</string>
@@ -271,7 +265,6 @@
     <string name="help_network_governor_plus_detail">Pengatur Jaringan menyediakan akses istimewa ke INetworkPolicyManager dan pengaturan DNS Pribadi. Ia dapat menerapkan POLICY_REJECT_ALL untuk aplikasi individual, menyediakan firewall tingkat sistem yang andal yang bekerja bahkan pada koneksi Wi-Fi dan 5G tanpa terowongan VPN aktif.</string>
     <string name="help_activity_manager_plus_title">Tentang Kontrol Proses Mendalam</string>
     <string name="help_activity_manager_plus_detail">Kontrol Proses Mendalam memungkinkan server melewati hibernasi aplikasi standar dan pembatasan siaga. Ia dapat memaksa aplikasi masuk ke bucket siaga RESTRICTED atau melakukan deepForceStop sejati (menghentikan semua layanan dan tugas latar belakang), yang penting untuk alat penghemat baterai agresif.</string>
-    <string name="settings_plus_category_developer">Opsi Pengembang (Eksperimental)</string>
     <string name="settings_root_magisk_mocking">Tiruan Lingkungan Magisk</string>
     <string name="settings_root_magisk_mocking_summary">Memalsukan biner, properti, dan folder internal Magisk untuk mengelabui aplikasi pendeteksi root.</string>
     <string name="settings_root_auto_grant">Jembatan Persetujuan Otomatis</string>
@@ -288,10 +281,8 @@
     <string name="help_root_file_interceptor_detail">Saat aplikasi menyalin file ke /data/data menggunakan shell standar, kepemilikan dan konteks SELinux sering hilang. Modul ini otomatis menambahkan flag seperti --preserve=all untuk menjaga integritas file dan mencegah aplikasi crash.</string>
     <string name="help_root_busybox_title">Tentang Simulasi BusyBox</string>
     <string name="help_root_busybox_detail">BusyBox adalah kumpulan utilitas Unix yang umum di perangkat yang di-root. Beberapa aplikasi root lama memeriksa keberadaannya sebelum menjalankan logikanya. Modul ini mengembalikan respons sukses simulasi untuk perintah \'busybox\'.</string>
-    <string name="settings_vector_summary">Aktifkan rendering vektor dengan akselerasi perangkat keras untuk performa grafis yang lebih baik</string>
     <string name="settings_experimental_root_summary">Aktifkan lapisan kompatibilitas untuk operasi berbasis root melalui Shizuku</string>
     <string name="settings_spoof_device_summary">Laporkan model perangkat yang berbeda ke aplikasi untuk keperluan kompatibilitas atau pengujian</string>
-    <string name="settings_vector_experimental">Akselerasi Vektor</string>
     <string name="settings_experimental_root_experimental">Kompatibilitas Root Eksperimental</string>
     <string name="settings_spoof_device_experimental">Palsukan Identitas Perangkat</string>
     <string name="settings_open_source_licenses">Lisensi sumber terbuka</string>
@@ -388,13 +379,7 @@
     <string name="doctor_check_local_network">Akses Jaringan Lokal</string>
     <string name="doctor_tip_local_network"><b>Akses Jaringan Lokal (%1$s)</b>: Android 16/17 memerlukan izin ini untuk menemukan dan terhubung ke layanan debugging nirkabel. Tanpanya, Shizuku+ gagal dimulai secara diam-diam dalam mode ADB. Ketuk Perbaiki untuk memberikannya.</string>
     <string name="doctor_button_fix">Perbaiki</string>
-    <string name="doctor_check_wallet_integrity">Google Wallet &amp; Play Integrity</string>
-    <string name="doctor_wallet_ok">Lolos Integrity (Tanpa Sisa Root)</string>
     <string name="doctor_wallet_risk_tmp_su">Risiko Keamanan (biner su terdeteksi)</string>
-    <string name="doctor_wallet_risk_magisk">Risiko Keamanan (Tiruan Magisk aktif)</string>
-    <string name="doctor_wallet_risk_busybox">Risiko Keamanan (Tiruan BusyBox aktif)</string>
-    <string name="doctor_wallet_risk_spoof">Risiko Atestasi (Pemalsuan Perangkat aktif)</string>
-    <string name="doctor_tip_wallet_integrity">Google Wallet &amp; Aplikasi Perbankan: Artefak root yang terdeteksi atau tiruan Magisk/BusyBox yang aktif menyebabkan error "Perangkat tidak memenuhi standar keamanan". Jalankan perbaikan satu ketukan untuk menghapus biner su dan memulihkan kepatuhan.</string>
     <string name="doctor_fix_wallet_success">Selesai. Berjalan sebagai root — file verdict Play Integrity dihapus langsung dari GMS. Buka Google Wallet; seharusnya langsung berfungsi.</string>
     <string name="doctor_fix_wallet_success_adb_mode">Selesai. Shizuku berjalan dalam mode shell ADB, sehingga file verdict Play Integrity di disk tidak dapat dihapus (hanya root yang dapat mengakses direktori data GMS).\n\nYang dilakukan sebagai gantinya:\n• Proses DroidGuard dihentikan (menghapus verdict di memori)\n• GMS dihentikan\n• Override TTL Play Integrity dicoba (mendorong GMS untuk atestasi ulang segera)\n• Pemanasan atestasi baru diminta (memicu evaluasi ulang DroidGuard dengan perangkat bersih)\n• Data Wallet dihapus (memaksa permintaan integritas baru dengan nonce baru)\n• Perutean pembayaran NFC dikonfirmasi ulang\n\nCoba buka Wallet sekarang — seharusnya langsung pulih. Jika masih diblokir, ketuk \"Hapus Data Layanan Play\" di bawah untuk pemulihan segera yang dijamin (Anda perlu masuk kembali ke Google setelahnya).</string>
     <string name="doctor_fix_wallet_success_no_shizuku">Selesai. Shizuku tidak berjalan, jadi hanya Wallet itu sendiri yang dapat dihentikan — verdict Play Integrity yang tersimpan di cache GMS masih utuh.\n\nWallet seharusnya pulih sendiri dalam ~1 jam saat verdict kedaluwarsa secara alami. Untuk pemulihan segera, ketuk \"Hapus Data Layanan Play\" di bawah (Anda perlu masuk kembali ke Google setelahnya).\n\nUntuk menghindari ini lain kali, pastikan Shizuku berjalan sebelum menonaktifkan fitur root — ini memungkinkan pembersihan yang lebih menyeluruh.</string>
@@ -478,7 +463,6 @@
     <string name="settings_main_nav_startup_behavior_title">Startup &amp; Perilaku</string>
     <string name="settings_main_nav_startup_behavior_summary">Opsi boot, watchdog, jaringan, aktivitas, dan pembaruan</string>
     <string name="settings_main_nav_advanced_diagnostics_title">Lanjutan &amp; Diagnostik</string>
-    <string name="settings_main_nav_advanced_diagnostics_summary">Log, alat ADB, dan pemecahan masalah</string>
     <string name="settings_main_nav_about_summary">Versi, cadangan &amp; pemulihan, lisensi, dan opsi pengembang</string>
     <string name="settings_accent_violet_applied">Midnight Violet diterapkan</string>
     <string name="settings_accent_green_applied">Forest Green diterapkan</string>
@@ -527,7 +511,6 @@
     <string name="activity_log_type_other">Peristiwa</string>
     <string name="settings_diagnostics_enabled">Diagnostik Pengaturan</string>
     <string name="settings_diagnostics_enabled_summary">Pindai konfigurasi secara proaktif untuk mencari konflik dan anomali</string>
-    <string name="settings_verify_apk_fdroid_title">Indeks F-Droid / IzzyOnDroid</string>
     <string name="settings_custom_accent_title">Warna Aksen Kustom</string>
     <string name="settings_behavior_category_startup">Startup &amp; Pemulihan</string>
     <string name="settings_advanced_category_diagnostics">Diagnostik</string>
@@ -536,7 +519,6 @@
     <string name="settings_personalization_category_shape_style">Gaya Bentuk &amp; Ikon</string>
     <string name="settings_personalization_category_home_screen">Layar Utama</string>
     <string name="settings_personalization_category_language">Bahasa</string>
-    <string name="settings_plus_category_system_performance">Sistem &amp; Performa</string>
     <string name="settings_plus_category_security_access">Keamanan &amp; Akses</string>
     <string name="settings_plus_category_backup_restore">Cadangan &amp; Pemulihan</string>
     <string name="settings_root_category_stock_compat">Kompatibilitas Shizuku Standar</string>
@@ -569,7 +551,6 @@
     <string name="settings_developer_category_debug">Debug &amp; Diagnostik</string>
     <string name="settings_plus_category_device_owner_tools">Alat Device Owner</string>
     <string name="settings_developer_options">Opsi Pengembang</string>
-    <string name="settings_developer_options_summary">Virtualisasi, pemalsuan perangkat, dan fitur eksperimental</string>
     <string name="settings_auto_update_title">Periksa pembaruan otomatis</string>
     <string name="settings_auto_update_summary">Periksa versi baru secara otomatis saat aplikasi dimulai</string>
     <string name="settings_auto_install_title">Instal pembaruan otomatis</string>
@@ -682,10 +663,8 @@
     <string name="settings_shadow_binder">Shadow Binder</string>
     <string name="settings_shadow_binder_summary">Cegat dan tiru panggilan layanan sistem untuk menyembunyikan informasi perangkat atau status aplikasi</string>
     <string name="settings_shadow_binder_hidden_packages">Paket Tersembunyi</string>
-    <string name="settings_shadow_binder_hidden_packages_summary">Daftar nama paket yang dipisahkan koma untuk disembunyikan dari aplikasi lain. Jika Anda memasang OG Shizuku dan Shizuku+, tambahkan keduanya (moe.shizuku.privileged.api, af.shizuku.manager) untuk mencegah konflik.</string>
     <string name="settings_automation_trusted_networks">Jaringan Tepercaya</string>
     <string name="settings_automation_auto_hide_packages">Sembunyikan Otomatis Saat di Latar Depan</string>
-    <string name="settings_automation_auto_hide_packages_summary">Aplikasi yang otomatis ditambahkan ke daftar tersembunyi Shadow Binder hanya saat sedang dibuka, selain daftar Paket Tersembunyi di atas. Biarkan kosong untuk mengelola paket tersembunyi secara manual.</string>
     <string name="settings_companion_mode">Tampilkan Kartu Pendamping</string>
     <string name="settings_companion_mode_summary">Tampilkan kartu untuk membuka Shizuku standar dengan cepat. Catatan: hanya satu layanan Shizuku yang dapat berjalan pada satu waktu — gunakan ini untuk beralih di antaranya.</string>
     <string name="settings_companion_fallback">Cadangan Saat Crash</string>
@@ -700,7 +679,6 @@
     <string name="app_management_search_hint">Cari aplikasi</string>
     <string name="verify_virustotal_key_title">Kunci API VirusTotal</string>
     <string name="verify_virustotal_key_required">Kunci API diperlukan untuk menggunakan pemindaian VirusTotal</string>
-    <string name="verify_pithus_key_title">Kunci API Pithus (Opsional)</string>
     <string name="verify_api_key_hint">Ketuk untuk memasukkan kunci API</string>
     <string name="verify_api_key_configured">Kunci API tersimpan · ketuk untuk memperbarui</string>
     <string name="verify_get_api_key">Dapatkan Kunci API</string>
@@ -851,7 +829,6 @@
     <string name="settings_allow_automation_plugin_title">Izinkan aplikasi otomatisasi</string>
     <string name="settings_allow_automation_plugin_summary">Memungkinkan Tasker dan aplikasi lain yang kompatibel dengan Locale untuk memulai dan menghentikan Shizuku+. Aplikasi terinstal apa pun dapat menggunakan ini, jadi aktifkan hanya jika Anda menggunakan otomatisasi tersebut.</string>
     <string name="settings_usb_phone_switch_notify">Pemberitahuan koneksi &amp; pengalihan USB</string>
-    <string name="settings_usb_phone_switch_notify_summary">Sematkan pemberitahuan dengan setelan cepat dan pintasan alat saat terhubung ke ponsel atau perangkat USB</string>
     <string name="su_bridge_report_not_connected">Shizuku tidak terhubung. Mulai layanan Shizuku dari layar utama, lalu coba lagi.</string>
     <string name="su_bridge_report_deploy_failed">❌ Tidak dapat memasang bridge ke /data/local/tmp.</string>
     <string name="su_bridge_report_deploy_reason">Alasan: %1$s</string>
@@ -1062,7 +1039,6 @@
     <string name="settings_hide_launcher_icon">Sembunyikan Ikon Peluncur</string>
     <string name="settings_hide_launcher_icon_summary">Hapus aplikasi dari peluncur. Buka melalui ADB atau aplikasi lain.</string>
     <string name="settings_stealth_mode_pkg_query">Filter Kueri Paket</string>
-    <string name="settings_stealth_mode_pkg_query_summary">Sembunyikan Shizuku dari kueri paket oleh aplikasi lain</string>
     <string name="settings_ai_bridge_title">AI Bridge &amp; NPU</string>
     <string name="settings_package_identity_category">Identitas Paket</string>
     <string name="package_identity_info_title">Tentang Pengacakan Nama Paket</string>
@@ -1104,7 +1080,6 @@
     <string name="device_control_shutdown_confirm">Apakah Anda yakin ingin mematikan perangkat?</string>
     <string name="nav_back">Kembali</string>
     <string name="help_stealth_mode_title">Mode Siluman</string>
-    <string name="help_stealth_mode_detail">Mencegat kueri PackageManager pada tingkat Binder dan mengembalikan "tidak terinstal" untuk paket ShizukuPlus dan Shizuku. Aplikasi yang menggunakan PM untuk mendeteksi alat root (aplikasi perbankan, pemeriksaan DRM) tidak akan menemukannya. Catatan: ini hanya menyembunyikannya dari kueri PackageManager — mode pengembang dan proses debug USB masih terlihat oleh aplikasi yang memeriksa setelan Android secara langsung.</string>
     <string name="corner_style_sharp">Tajam / Rata</string>
     <string name="home_permission_manager_title">Pengelola Izin</string>
     <string name="home_permission_manager_summary">Berikan izin tingkat shell ke aplikasi apa pun tanpa root</string>

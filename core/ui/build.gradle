@@ -1,11 +1,13 @@
 plugins {
     id "com.android.library"
-    id "org.jetbrains.kotlin.plugin.compose" version "2.2.20"
+    id "org.jetbrains.kotlin.plugin.compose"
 }
 
 android {
     namespace = "af.shizuku.core.ui"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         minSdk = 24
@@ -14,10 +16,6 @@ android {
     buildFeatures {
         viewBinding = true
         compose = true
-    }
-
-    composeOptions {
-        kotlinCompilerExtensionVersion = "2.2.20"
     }
 }
 

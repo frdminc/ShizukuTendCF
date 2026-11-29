@@ -18,7 +18,6 @@ import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
-import androidx.preference.TwoStatePreference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -59,7 +58,7 @@ class AboutSettingsFragment : BaseSettingsFragment() {
         val context = requireContext()
 
         val navDevOptions = findPreference<Preference>("nav_developer_options")
-        navDevOptions?.isVisible = ShizukuSettings.isDevOptionsUnlocked()
+        navDevOptions?.setAvailable(ShizukuSettings.isDevOptionsUnlocked())
 
         findPreference<Preference>("version")?.apply {
             setCustomSummary(BuildConfig.VERSION_NAME)
@@ -73,7 +72,7 @@ class AboutSettingsFragment : BaseSettingsFragment() {
                 if (versionClickCount >= 7) {
                     ShizukuSettings.setDevOptionsUnlocked(true)
                     SettingsSearchEngine.reset()
-                    navDevOptions?.isVisible = true
+                    navDevOptions?.setAvailable(true)
                     notifyUser(R.string.settings_developer_options_revealed)
                     versionClickCount = 0
                 } else if (versionClickCount > 2) {
@@ -197,7 +196,7 @@ class AboutSettingsFragment : BaseSettingsFragment() {
             true
         }
 
-        findPreference<SegmentedControlPreference>(KEY_UPDATE_CHANNEL)?.let { channelPref ->
+        findPreference<ConnectedButtonGroupPreference>(KEY_UPDATE_CHANNEL)?.let { channelPref ->
             channelPref.setOnPreferenceChangeListener { _, newValue ->
                 if (newValue != "dev") return@setOnPreferenceChangeListener true
                 // Dev builds can be unstable: only switch once the user confirms.
@@ -212,23 +211,39 @@ class AboutSettingsFragment : BaseSettingsFragment() {
             }
         }
 
-        findPreference<TwoStatePreference>(ShizukuSettings.Keys.KEY_AUTO_UPDATE_ENABLED)
-            ?.setOnPreferenceChangeListener { _, newValue ->
-                if (newValue == false) {
-                    findPreference<TwoStatePreference>(ShizukuSettings.Keys.KEY_AUTO_INSTALL_ENABLED)?.isChecked = false
+        // Off / Check / Install stands in for the auto-check and auto-install switches; those keys
+        // stay the source of truth for the update checker and the background worker.
+        val intervalPref = findPreference<Preference>(ShizukuSettings.Keys.KEY_UPDATE_CHECK_INTERVAL)
+        findPreference<ConnectedButtonGroupPreference>("update_mode")?.apply {
+            value =
+                when {
+                    !ShizukuSettings.isAutoUpdateEnabled() -> "off"
+                    ShizukuSettings.isAutoInstallEnabled() -> "install"
+                    else -> "check"
                 }
+            intervalPref?.isEnabled = value != "off"
+            setOnPreferenceChangeListener { _, newValue ->
+                val mode = newValue as String
+                if (mode == "install" && !updateManager.canRequestPackageInstalls()) {
+                    showPermissionRequiredDialog()
+                    return@setOnPreferenceChangeListener false
+                }
+                ShizukuSettings.setAutoUpdateEnabled(mode != "off")
+                ShizukuSettings.setAutoInstallEnabled(mode == "install")
+                intervalPref?.isEnabled = mode != "off"
+                af.shizuku.manager.worker.UpdateCheckWorker
+                    .schedule(requireContext().applicationContext)
                 true
             }
+        }
 
-        findPreference<TwoStatePreference>(ShizukuSettings.Keys.KEY_AUTO_INSTALL_ENABLED)
-            ?.setOnPreferenceChangeListener { _, newValue ->
-                if (newValue == true && !updateManager.canRequestPackageInstalls()) {
-                    showPermissionRequiredDialog()
-                    false
-                } else {
-                    true
-                }
+        intervalPref?.setOnPreferenceChangeListener { _, _ ->
+            view?.post {
+                af.shizuku.manager.worker.UpdateCheckWorker
+                    .schedule(requireContext().applicationContext)
             }
+            true
+        }
 
         findPreference<Preference>("update_app_database")?.let { pref ->
             updateDatabaseSummary(pref)

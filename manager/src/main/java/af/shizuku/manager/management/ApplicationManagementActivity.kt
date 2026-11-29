@@ -63,6 +63,12 @@ open class ApplicationManagementActivity :
     private val viewModel: AppsViewModel by viewModels()
     private val adapter = AppsAdapter()
     private lateinit var recyclerView: RecyclerView
+    private val regroupRunnable = Runnable { viewModel.regroup() }
+
+    /** Set when search and filters live in the bottom dock (Personalization). */
+    private var bottomDock: AppsBottomDock? = null
+    private var dockSettingAtCreate = false
+    private var dockStyleAtCreate = ""
     private var firstLoad = true
     private var backCallback: androidx.activity.OnBackPressedCallback? = null
     private var swipeRightAction = "none"
@@ -123,7 +129,8 @@ open class ApplicationManagementActivity :
                 // Predictive back preview: the list eases back like Home's edit mode does.
                 override fun handleOnBackProgressed(backEvent: androidx.activity.BackEventCompat) {
                     if (!ShizukuSettings.isExpressiveAnimationsEnabled()) return
-                    val p = backEvent.progress
+                    // NaN on some OEM builds.
+                    val p = backEvent.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: return
                     val scale = 1f - 0.08f * p * p
                     recyclerView.scaleX = scale
                     recyclerView.scaleY = scale
@@ -151,6 +158,7 @@ open class ApplicationManagementActivity :
         adapter.setSelectionListener { inSelectionMode, selectedCount ->
             backCallback?.isEnabled = inSelectionMode
             invalidateOptionsMenu()
+            bottomDock?.showSelection(inSelectionMode, selectedCount, viewModel.filterState == FilterState.HIDDEN)
             if (inSelectionMode) {
                 val titleText = getString(R.string.app_management_selected_count, selectedCount)
                 supportActionBar?.title = titleText
@@ -246,6 +254,16 @@ open class ApplicationManagementActivity :
             }
         }
 
+        rootView.findViewById<com.google.android.material.chip.Chip>(R.id.chip_group_by_access)?.apply {
+            isChecked = viewModel.groupByAccess
+            with(af.shizuku.manager.utils.MotionUtils) { applySpringTouch() }
+            setOnCheckedChangeListener { chip, checked ->
+                af.shizuku.manager.utils.HapticUtils
+                    .segmentTick(chip)
+                viewModel.setGroupByAccess(checked)
+            }
+        }
+
         viewModel.packages.observe(this) {
             when (it.status) {
                 Status.SUCCESS -> {
@@ -286,6 +304,16 @@ open class ApplicationManagementActivity :
         recyclerView.adapter = adapter
         recyclerView.clipToPadding = false
 
+        dockSettingAtCreate = ShizukuSettings.isAppsControlsAtBottom()
+        dockStyleAtCreate = ShizukuSettings.getAppsDockStyle()
+        if (dockSettingAtCreate) {
+            val coordinator = rootView.findViewById<androidx.coordinatorlayout.widget.CoordinatorLayout>(R.id.coordinator_root)
+            val controls = rootView.findViewById<View>(R.id.app_controls)
+            if (coordinator != null && controls != null) {
+                bottomDock = AppsBottomDock(this, coordinator, controls, recyclerView) { performSelectionAction(it) }
+            }
+        }
+
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(recyclerView) { v, insets ->
             val bars =
                 insets.getInsets(
@@ -298,11 +326,14 @@ open class ApplicationManagementActivity :
                 if (af.shizuku.manager.widget.FloatingNavBar
                         .isTopLevel(this)
                 ) {
-                    (160 * resources.displayMetrics.density).toInt()
+                    af.shizuku.manager.widget.FloatingNavBar
+                        .contentClearancePx(this)
                 } else {
                     (24 * resources.displayMetrics.density).toInt()
                 }
-            v.setPadding(bars.left, 0, bars.right, bars.bottom + extraBottomPadding)
+            bottomDock?.place(bars.bottom)
+            val dockPadding = bottomDock?.let { it.reach + (8 * resources.displayMetrics.density).toInt() } ?: 0
+            v.setPadding(bars.left, 0, bars.right, maxOf(bars.bottom + extraBottomPadding, dockPadding))
             insets
         }
 
@@ -326,6 +357,10 @@ open class ApplicationManagementActivity :
                     payload: Any?,
                 ) {
                     viewModel.load(true)
+                    // A grant changed: move the app to its new group a moment later, not under the
+                    // finger that just flipped it. Repeated changes push the move back.
+                    recyclerView.removeCallbacks(regroupRunnable)
+                    recyclerView.postDelayed(regroupRunnable, REGROUP_DELAY_MS)
                 }
 
                 override fun onChanged() {
@@ -459,6 +494,8 @@ open class ApplicationManagementActivity :
                 if (viewModel.sortReversed) R.string.app_management_sort_chip_cd_reversed else R.string.app_management_sort_chip_cd,
                 label,
             )
+        androidx.appcompat.widget.TooltipCompat
+            .setTooltipText(chip, chip.contentDescription)
         val arrow = sortArrow ?: return
         val target = if (viewModel.sortReversed) 10000 else 0
         val duration = ShizukuSettings.scaledAnimationDuration(250)
@@ -514,14 +551,14 @@ open class ApplicationManagementActivity :
         adapter.isSelectionMode = false
         lifecycleScope.launch(Dispatchers.IO) {
             var failed = 0
+            // Apps this call actually changed, so Undo puts back only those.
+            val changed = mutableListOf<Pair<String, Int>>()
             for ((pkg, uid) in targets) {
                 runCatching {
-                    if (grant) {
-                        AuthorizationManager.grant(pkg, uid)
-                    } else if (!TrustedSignerApps.isAlwaysAllowed(uid)) {
-                        // A trusted-signer app is always allowed; the server ignores the revoke anyway.
-                        AuthorizationManager.revoke(pkg, uid)
-                    }
+                    val was = AuthorizationManager.granted(pkg, uid)
+                    if (was == grant || (!grant && TrustedSignerApps.isAlwaysAllowed(uid))) return@runCatching
+                    if (grant) AuthorizationManager.grant(pkg, uid) else AuthorizationManager.revoke(pkg, uid)
+                    changed += pkg to uid
                 }.onFailure { failed++ }
             }
             withContext(Dispatchers.Main) {
@@ -530,6 +567,61 @@ open class ApplicationManagementActivity :
                     Toast.makeText(this@ApplicationManagementActivity, getString(R.string.toast_operation_failed), Toast.LENGTH_SHORT).show()
                 }
                 viewModel.load()
+                if (changed.isEmpty()) return@withContext
+                val msg =
+                    resources.getQuantityString(
+                        if (grant) R.plurals.app_management_bulk_allowed else R.plurals.app_management_bulk_denied,
+                        changed.size,
+                        changed.size,
+                    )
+                af.shizuku.manager.app.SnackbarHelper.show(
+                    context = this@ApplicationManagementActivity,
+                    view = rootView,
+                    msg = msg,
+                    duration = Snackbar.LENGTH_LONG,
+                    actionText = getString(R.string.app_management_undo),
+                    action = { undoBulkSetAuthorized(changed, grant) },
+                )
+            }
+        }
+    }
+
+    private fun undoBulkSetAuthorized(
+        changed: List<Pair<String, Int>>,
+        granted: Boolean,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            for ((pkg, uid) in changed) {
+                runCatching {
+                    if (granted) AuthorizationManager.revoke(pkg, uid) else AuthorizationManager.grant(pkg, uid)
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (!isFinishing && !isDestroyed) viewModel.load()
+            }
+        }
+    }
+
+    /** A selection action, from the toolbar menu or the bottom dock (ids match the menu). */
+    private fun performSelectionAction(id: Int) {
+        when (id) {
+            10 -> { // Select all (through the adapter so the toolbar count updates)
+                viewModel.packages.value
+                    ?.data
+                    ?.map { it.packageName }
+                    ?.let { adapter.selectAll(it) }
+            }
+            11 -> bulkSetAuthorized(grant = true)
+            12 -> bulkSetAuthorized(grant = false)
+            13 -> { // Hide all
+                adapter.selectedPackages.toList().forEach { viewModel.hidePackage(it) }
+                adapter.isSelectionMode = false
+                viewModel.load()
+            }
+            14 -> { // Unhide all
+                adapter.selectedPackages.toList().forEach { viewModel.unhidePackage(it) }
+                adapter.isSelectionMode = false
+                viewModel.load()
             }
         }
     }
@@ -537,24 +629,7 @@ open class ApplicationManagementActivity :
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (adapter.isSelectionMode) {
             when (item.itemId) {
-                10 -> { // Select all (through the adapter so the toolbar count updates)
-                    viewModel.packages.value
-                        ?.data
-                        ?.map { it.packageName }
-                        ?.let { adapter.selectAll(it) }
-                }
-                11 -> bulkSetAuthorized(grant = true)
-                12 -> bulkSetAuthorized(grant = false)
-                13 -> { // Hide all
-                    adapter.selectedPackages.toList().forEach { viewModel.hidePackage(it) }
-                    adapter.isSelectionMode = false
-                    viewModel.load()
-                }
-                14 -> { // Unhide all
-                    adapter.selectedPackages.toList().forEach { viewModel.unhidePackage(it) }
-                    adapter.isSelectionMode = false
-                    viewModel.load()
-                }
+                10, 11, 12, 13, 14 -> performSelectionAction(item.itemId)
                 android.R.id.home -> {
                     adapter.isSelectionMode = false
                     backCallback?.isEnabled = false
@@ -880,7 +955,9 @@ open class ApplicationManagementActivity :
         val progress = (absDx / threshold).coerceIn(0f, 1f)
 
         // Rounded container background
-        val cornerRadius = 16f * density
+        val cornerRadius =
+            af.shizuku.manager.utils.CornerScale
+                .scaled(16f) * density
         swipePaint.color = bgColor
         if (dX > 0) {
             swipeRect.set(v.left.toFloat(), v.top.toFloat() + 2f * density, v.left + dX, v.bottom.toFloat() - 2f * density)
@@ -1127,12 +1204,20 @@ open class ApplicationManagementActivity :
     // ----- Lifecycle -----
 
     override fun onDestroy() {
+        if (::recyclerView.isInitialized) recyclerView.removeCallbacks(regroupRunnable)
         ShizukuStateMachine.removeListener(stateListener)
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
+        // The dock setting changed in Personalization while this screen was in the back stack.
+        if (ShizukuSettings.isAppsControlsAtBottom() != dockSettingAtCreate ||
+            (dockSettingAtCreate && ShizukuSettings.getAppsDockStyle() != dockStyleAtCreate)
+        ) {
+            recreate()
+            return
+        }
         // Skip the very first resume (right after onCreate) — onCreate already called
         // viewModel.load() when Shizuku was running, so a second load here is redundant.
         // Subsequent resumes (returning from Settings, app-info, etc.) still refresh so a
@@ -1165,8 +1250,10 @@ class AppListItemDecoration(
     private val dividerInset = 80f * density
 
     override fun shouldDecorate(view: View): Boolean {
-        // The toggle-all header is a standalone MaterialCardView with its own floating margins and background
-        return view !is com.google.android.material.card.MaterialCardView
+        // The toggle-all header is a standalone MaterialCardView with its own floating margins and
+        // background, and the Allowed / Not allowed labels sit between the cards.
+        return view !is com.google.android.material.card.MaterialCardView &&
+            view.id != af.shizuku.manager.R.id.app_list_section_header
     }
 
     override fun shouldDrawDivider(
@@ -1187,6 +1274,9 @@ class AppListItemDecoration(
     // Mirror the card's right edge (16dp from child.right).
     override fun getDividerEndInset(view: View): Float = 16f * density
 }
+
+/** Delay before an app whose grant changed moves to its new group. */
+private const val REGROUP_DELAY_MS = 1200L
 
 /** How far the swipe badge grows once the swipe will trigger. */
 private const val BADGE_POP = 1.15f

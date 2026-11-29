@@ -20,6 +20,7 @@ import rikka.recyclerview.BaseViewHolder
 import rikka.recyclerview.BaseViewHolder.Creator
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuApiConstants
+import timber.log.Timber
 
 class ServerStatusViewHolder(
     private val binding: HomeServerStatusBinding,
@@ -53,6 +54,8 @@ class ServerStatusViewHolder(
 
     override fun onBind() {
         val context = itemView.context
+        af.shizuku.manager.utils.CardBorder
+            .apply(cardView)
         val status = data
         val ok = status.isRunning
         val state =
@@ -191,34 +194,13 @@ class ServerStatusViewHolder(
         ) {
             val strokeDp = 2f
             cardView.strokeWidth = (strokeDp * context.resources.displayMetrics.density + 0.5f).toInt()
-            val useStatusColors =
-                af.shizuku.manager.ShizukuSettings
-                    .getStatusCardOutlineStyle() == "status"
             cardView.strokeColor =
-                when {
-                    ok ->
-                        if (useStatusColors) {
-                            com.google.android.material.color.MaterialColors
-                                .harmonizeWithPrimary(context, ContextCompat.getColor(context, R.color.status_ok))
-                        } else {
-                            com.google.android.material.color.MaterialColors.getColor(
-                                context,
-                                R.attr.colorPrimary,
-                                ContextCompat.getColor(context, R.color.status_ok),
-                            )
-                        }
-                    else ->
-                        if (useStatusColors) {
-                            com.google.android.material.color.MaterialColors
-                                .harmonizeWithPrimary(context, ContextCompat.getColor(context, R.color.status_error))
-                        } else {
-                            com.google.android.material.color.MaterialColors.getColor(
-                                context,
-                                R.attr.colorError,
-                                ContextCompat.getColor(context, R.color.status_error),
-                            )
-                        }
-                }
+                StatusOutlineColors.color(
+                    context,
+                    ok,
+                    af.shizuku.manager.ShizukuSettings
+                        .getStatusCardOutlineStyle(),
+                )
         } else {
             cardView.strokeWidth = 0
         }
@@ -233,6 +215,70 @@ class ServerStatusViewHolder(
         diagnosticsChip.chipIconTint =
             android.content.res.ColorStateList
                 .valueOf(textColor)
+        // Chips sit on the card, so they take their colours from its "on" colour: a container can
+        // be light in a dark theme (high-contrast schemes), and the chips' own dark surface left
+        // dark text on a dark chip there (#687).
+        // Opaque: M3 chips paint their own surface colour underneath the background, so a
+        // translucent background still showed the dark surface (the first #687 fix).
+        val chipBg =
+            android.content.res.ColorStateList.valueOf(
+                androidx.core.graphics.ColorUtils.compositeColors(
+                    androidx.core.graphics.ColorUtils
+                        .setAlphaComponent(textColor, 0x1F),
+                    bgColor,
+                ),
+            )
+        val chipStroke =
+            android.content.res.ColorStateList.valueOf(
+                androidx.core.graphics.ColorUtils
+                    .setAlphaComponent(textColor, 0x80),
+            )
+        // Per-surface look (Experimental). AUTO and MATERIAL keep the tint above; AMOLED is a black
+        // chip with light text and a visible rim; GLASS is a frosted light tint with a bright rim.
+        val chipStyle =
+            af.shizuku.manager.utils.SurfaceStyles
+                .get(af.shizuku.manager.utils.Surface.STATUS_BUTTONS)
+        for (chip in listOf(logChip, diagnosticsChip)) {
+            when (chipStyle) {
+                af.shizuku.manager.utils.SurfaceStyle.AMOLED -> {
+                    val on = android.graphics.Color.WHITE
+                    chip.chipBackgroundColor =
+                        android.content.res.ColorStateList
+                            .valueOf(android.graphics.Color.BLACK)
+                    chip.chipStrokeColor =
+                        android.content.res.ColorStateList.valueOf(
+                            androidx.core.graphics.ColorUtils
+                                .setAlphaComponent(on, 0xB0),
+                        )
+                    chip.setTextColor(on)
+                    chip.chipIconTint =
+                        android.content.res.ColorStateList
+                            .valueOf(on)
+                }
+
+                af.shizuku.manager.utils.SurfaceStyle.GLASS -> {
+                    val frost =
+                        androidx.core.graphics.ColorUtils.compositeColors(
+                            androidx.core.graphics.ColorUtils
+                                .setAlphaComponent(android.graphics.Color.WHITE, 0x40),
+                            bgColor,
+                        )
+                    chip.chipBackgroundColor =
+                        android.content.res.ColorStateList
+                            .valueOf(frost)
+                    chip.chipStrokeColor =
+                        android.content.res.ColorStateList.valueOf(
+                            androidx.core.graphics.ColorUtils
+                                .setAlphaComponent(android.graphics.Color.WHITE, 0x99),
+                        )
+                }
+
+                else -> {
+                    chip.chipBackgroundColor = chipBg
+                    chip.chipStrokeColor = chipStroke
+                }
+            }
+        }
 
         // Icon pill uses vivid semantic role colors so it stands out against the card's lighter
         // container background — matching pill-to-card was invisible in users' issue screenshots.
@@ -351,5 +397,27 @@ class ServerStatusViewHolder(
         textView.text = title.toHtml(HtmlCompat.FROM_HTML_OPTION_TRIM_WHITESPACE)
         summaryView.text = (summary + problem).toHtml(HtmlCompat.FROM_HTML_OPTION_TRIM_WHITESPACE)
         summaryView.visibility = if (TextUtils.isEmpty(summaryView.text)) View.GONE else View.VISIBLE
+        // The problem text often ends "Tap to …" (watchdog crash, vendor battery limit): the
+        // notification opens its contentIntent, so the card has to as well.
+        val tapIntent = issue?.contentIntent
+        val helpId = issue?.helpCheckId
+        if (helpId != null) {
+            // In-app help first: sending our own PendingIntent can be blocked as a background launch.
+            summaryView.setOnClickListener {
+                af.shizuku.manager.knowledgebase.KnowledgebaseHelper
+                    .showForCheck(summaryView.context, helpId)
+            }
+        } else if (tapIntent != null) {
+            summaryView.setOnClickListener {
+                try {
+                    tapIntent.send()
+                } catch (e: android.app.PendingIntent.CanceledException) {
+                    Timber.w(e, "Problem card tap: intent was cancelled")
+                }
+            }
+        } else {
+            summaryView.setOnClickListener(null)
+            summaryView.isClickable = false
+        }
     }
 }

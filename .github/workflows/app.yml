@@ -23,6 +23,10 @@ on:
         required: false
         default: false
 
+# Read-only token by default; a job that needs more asks for it itself.
+permissions:
+  contents: read
+
 jobs:
   pre-push-guard:
     runs-on: ubuntu-latest
@@ -40,9 +44,18 @@ jobs:
           chmod +x pre-push-guard/scripts/pre_push_check.sh
           bash pre-push-guard/scripts/pre_push_check.sh
 
+      # Informational: earlier issue fixes touched by this push, listed in the run summary.
+      - name: Regression watch
+        if: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' }}
+        continue-on-error: true
+        run: bash scripts/dev/regression-watch.sh ${{ github.event.before }} >> "$GITHUB_STEP_SUMMARY"
+
   lint:
     needs: [pre-push-guard]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     env:
       ANDROID_HOME: "/usr/local/lib/android/sdk"
     steps:
@@ -61,6 +74,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
+      - name: Check translations
+        run: |
+          python3 scripts/i18n/check_translations.py
+          python3 scripts/i18n/check_arrays.py
+
       - name: Accept SDK Licenses
         run: yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
 
@@ -69,6 +87,15 @@ jobs:
 
       - name: Run Lint
         run: ./gradlew :manager:lint
+
+      # Shows lint findings under Security > Code scanning. Never blocks a release.
+      - name: Upload lint results to code scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: manager/build/reports/
+          category: android-lint
 
   unit-tests:
     needs: [pre-push-guard]
@@ -115,6 +142,9 @@ jobs:
   build:
     needs: [pre-push-guard]
     runs-on: ubuntu-latest
+    # Signing secrets live in this environment, which only master can deploy to, so a workflow run
+    # from any other branch can't read them.
+    environment: release
 
     env:
       ANDROID_HOME: "/usr/local/lib/android/sdk"
@@ -225,11 +255,23 @@ jobs:
           upload_sources: false
           download_translations: true
           create_pull_request: false
-          skip_untranslated_strings: false
+          skip_untranslated_strings: true
           config: crowdin.yml
         env:
           CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_TOKEN }}
+
+      # Translations fetched above go straight into the release, so check them first and fall
+      # back to the committed ones if any would break the build or crash at runtime.
+      - name: Validate translations
+        if: ${{ env.HAS_CROWDIN == 'true' }}
+        run: |
+          if ! { python3 scripts/i18n/check_translations.py && python3 scripts/i18n/check_arrays.py \
+                 && python3 scripts/i18n/check_shrink.py; }; then
+            echo "::warning::Crowdin translations failed validation or dropped strings; building with the committed translations instead"
+            git checkout -- manager/src/main/res core/ui/src/main/res
+            git clean -fdq -- manager/src/main/res core/ui/src/main/res
+          fi
 
       - name: Build with Gradle
         id: buildWithGradle
@@ -289,7 +331,7 @@ jobs:
             echo "artifactName=${APK_NAME}" >> $GITHUB_OUTPUT
             echo "filePath=${RENAMED}" >> $GITHUB_OUTPUT
           else
-            CMD="./gradlew :manager:assembleShizukuplusRelease :manager:assembleDropinRelease $ARGS"
+            CMD="./gradlew :manager:assembleShizukuplusRelease :manager:assembleDropinRelease :dhizuku-compat:assembleRelease $ARGS"
             # Without SENTRY_AUTH_TOKEN, manager/build.gradle turns off proguard-mapping, native-symbol
             # and source-context upload, so the Sentry plugin never registers those tasks, and
             # Gradle fails task selection on -x for a task that does not exist (the fork's CI has no
@@ -367,9 +409,22 @@ jobs:
             if [ -n "$COMPAT_FILE" ]; then
               sign_apk "$COMPAT_FILE"
               verify_cert "$COMPAT_FILE"
-              COMPAT_RENAMED="$(dirname "$COMPAT_FILE")/ShizukuTendCF-compat.apk"
-              mv "$COMPAT_FILE" "$COMPAT_RENAMED"
+              # Copied out of compat/build: the Sentry step below re-runs Gradle, which repackages
+              # :compat (a manager pre-build dependency) and wipes anything renamed in its output dir.
+              mkdir -p dist
+              COMPAT_RENAMED="dist/ShizukuTendCF-compat.apk"
+              cp "$COMPAT_FILE" "$COMPAT_RENAMED"
               echo "compatPath=${COMPAT_RENAMED}" >> $GITHUB_OUTPUT
+            fi
+
+            # Optional Dhizuku compat add-on (af.shizuku.plus.dhizuku) for Dhizuku-API <= 2.4 clients.
+            DHIZUKU_FILE=$(find dhizuku-compat/build/outputs/apk/release -name "*.apk" -type f 2>/dev/null | head -1)
+            if [ -n "$DHIZUKU_FILE" ]; then
+              sign_apk "$DHIZUKU_FILE"
+              verify_cert "$DHIZUKU_FILE"
+              DHIZUKU_RENAMED="$(dirname "$DHIZUKU_FILE")/shizuku-dhizuku-compat.apk"
+              mv "$DHIZUKU_FILE" "$DHIZUKU_RENAMED"
+              echo "dhizukuCompatPath=${DHIZUKU_RENAMED}" >> $GITHUB_OUTPUT
             fi
 
             echo "artifactName=${APK_NAME}" >> $GITHUB_OUTPUT
@@ -382,6 +437,26 @@ jobs:
         continue-on-error: true
         run: |
           ./gradlew :manager:uploadSentryProguardMappingsShizukuplusRelease :manager:uploadSentryNativeSymbolsForShizukuplusRelease
+
+      # Tells Sentry which commits are in this build, so a commit message saying
+      # "Fixes SHIZUKUPLUS-XX" resolves that issue once the build ships, and issues show the
+      # commits that may have caused them. Sentry works out the range from the previous release.
+      - name: Associate commits with the Sentry release
+        if: ${{ env.SENTRY_AUTH_TOKEN != '' && env.IS_DEBUG == 'false' }}
+        continue-on-error: true
+        env:
+          RELEASE: shizuku-plus@Shizuku+ ${{ steps.buildWithGradle.outputs.versionName }}
+        run: |
+          API=https://sentry.io/api/0/organizations/af-developments/releases
+          AUTH="Authorization: Bearer $SENTRY_AUTH_TOKEN"
+          # Create the release if the upload above didn't (an existing one answers 208, and
+          # ignores refs), then attach this commit with PUT.
+          jq -n --arg v "$RELEASE" '{version: $v, projects: ["shizukuplus"]}' |
+            curl -sS -X POST "$API/" -H "$AUTH" -H 'Content-Type: application/json' \
+              --data-binary @- -o /dev/null -w 'create: HTTP %{http_code}\n'
+          jq -n --arg sha "$GITHUB_SHA" '{refs: [{repository: "thejaustin/ShizukuPlus", commit: $sha}]}' |
+            curl -sSf -X PUT "$API/$(jq -rn --arg v "$RELEASE" '$v|@uri')/" -H "$AUTH" \
+              -H 'Content-Type: application/json' --data-binary @- -o /dev/null -w 'commits: HTTP %{http_code}\n'
 
       - name: Upload ShizukuTendCF Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -402,6 +477,13 @@ jobs:
         with:
           name: ShizukuTendCF-compat.apk
           path: ${{ steps.buildWithGradle.outputs.compatPath }}
+
+      - name: Upload Dhizuku Compat Artifact
+        if: ${{ steps.buildWithGradle.outputs.dhizukuCompatPath != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: shizuku-dhizuku-compat.apk
+          path: ${{ steps.buildWithGradle.outputs.dhizukuCompatPath }}
 
       - name: Upload Version File
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -491,7 +573,15 @@ jobs:
          !startsWith(github.event.head_commit.message, 'ci') &&
          !startsWith(github.event.head_commit.message, 'style') &&
          !startsWith(github.event.head_commit.message, 'refactor') &&
-         !contains(github.event.head_commit.message, '[skip release]')) ||
+         !startsWith(github.event.head_commit.message, 'Chore') &&
+         !startsWith(github.event.head_commit.message, 'Docs') &&
+         !startsWith(github.event.head_commit.message, 'Ci') &&
+         !startsWith(github.event.head_commit.message, 'Style') &&
+         !startsWith(github.event.head_commit.message, 'Refactor') &&
+         !contains(github.event.head_commit.message, 'README') &&
+         !contains(github.event.head_commit.message, 'readme') &&
+         !contains(github.event.head_commit.message, '[skip release]') &&
+         !contains(github.event.head_commit.message, '[skip ci]')) ||
         (github.event_name == 'push' && github.ref_name == 'master' &&
          contains(github.event.head_commit.message, '[force release]')) ||
         (github.event_name == 'workflow_dispatch' && github.event.inputs.debug != 'true')
@@ -569,6 +659,13 @@ jobs:
           name: ShizukuTendCF-compat.apk
           path: files/compat
 
+      - name: Download Dhizuku Compat Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: shizuku-dhizuku-compat.apk
+          path: files/dhizuku-compat
+
       - name: Generate Release Notes
         id: release_notes
         env:
@@ -614,9 +711,8 @@ jobs:
             echo
 
             # Collect raw commits (with conventional-commit prefix) for classification,
-            # then strip the prefix for display. Classifying on stripped commits broke
-            # Added/Fixed sections because ^- feat / ^- fix never matched post-strip (#577).
-            RAW_COMMITS=$(git log "$RANGE" --no-merges --pretty=format:"- %s (%h)" || true)
+            # excluding docs/README, translation syncs, and automated housekeeping noise.
+            RAW_COMMITS=$(git log "$RANGE" --no-merges --pretty=format:"- %s (%h)" | grep -viE "^- (Update README|.*readme(\.md)?|docs?(\([^)]+\))?:|chore\(deps\):|chore\(crowdin\):|chore\(translations?\):)" || true)
             strip_prefix() {
               sed -E 's/^(- )(feat|fix|chore|refactor|perf|test|docs|build|ci|style|revert)(\([^)]+\))?: (.)(.*)$/\1\u\4\5/'
             }
@@ -632,11 +728,11 @@ jobs:
             if [ -n "$RAW_EXCLUDE" ]; then
               ADDED=$(printf '%s\n' "$RAW_COMMITS" | grep -E "^- feat" | grep -vFf <(printf '%s\n' "$RAW_EXCLUDE") | strip_prefix || true)
               FIXED=$(printf '%s\n' "$RAW_COMMITS" | grep -E "^- fix" | grep -vFf <(printf '%s\n' "$RAW_EXCLUDE") | strip_prefix || true)
-              OTHER=$(printf '%s\n' "$RAW_COMMITS" | grep -vE "^- (feat|fix)" | grep -vFf <(printf '%s\n' "$RAW_EXCLUDE") | strip_prefix || true)
+              OTHER=$(printf '%s\n' "$RAW_COMMITS" | grep -vE "^- (feat|fix)" | grep -vFf <(printf '%s\n' "$RAW_EXCLUDE") | strip_prefix | grep -viE "readme|crowdin|dependabot" || true)
             else
               ADDED=$(printf '%s\n' "$RAW_COMMITS" | grep -E "^- feat" | strip_prefix || true)
               FIXED=$(printf '%s\n' "$RAW_COMMITS" | grep -E "^- fix" | strip_prefix || true)
-              OTHER=$(printf '%s\n' "$RAW_COMMITS" | grep -vE "^- (feat|fix)" | strip_prefix || true)
+              OTHER=$(printf '%s\n' "$RAW_COMMITS" | grep -vE "^- (feat|fix)" | strip_prefix | grep -viE "readme|crowdin|dependabot" || true)
             fi
 
             # Lead with what changed for users: the CHANGELOG entries this release added. The
@@ -654,7 +750,17 @@ jobs:
             if [ -n "$ADDED" ]; then echo "### Added"; echo "$ADDED"; echo; fi
             if [ -n "$FIXED" ]; then echo "### Fixed"; echo "$FIXED"; echo; fi
             if [ -n "$OTHER" ]; then echo "### Other"; echo "$OTHER"; echo; fi
+            if [ -z "$WHATS_NEW" ] && [ -z "$SECURITY" ] && [ -z "$BREAKING" ] && [ -z "$ADDED" ] && [ -z "$FIXED" ] && [ -z "$OTHER" ]; then
+              echo "### Performance & Stability"
+              echo "- Internal system optimizations, compatibility refinements, and core service stability updates."
+              echo
+            fi
             if [ -n "$WHATS_NEW" ]; then echo "</details>"; echo; fi
+
+            # Credit people outside the core team whose commits are in this release. The GitHub
+            # login comes from the noreply address; bots and the maintainer are skipped.
+            THANKS=$(git log "$RANGE" --no-merges --pretty=format:"%ae" | grep -oE '[^+@]+@users\.noreply\.github\.com' | sed 's/@users.*//' | grep -viE '^(thejaustin|github-actions|dependabot|crowdin|claude)|\[bot\]' | sort -u | sed 's/^/@/' | paste -sd' ' - || true)
+            if [ -n "$THANKS" ]; then echo "Thanks to $THANKS for contributing to this release."; echo; fi
 
             # Surface how many distinct GitHub issues this release touches. Promoting a
             # release to MAJOR_RELEASE (see scripts/backfill_majors.py) stays a deliberate,
@@ -697,7 +803,10 @@ jobs:
               PREV_OF_T=$(printf '%s\n' "$RELEASE_TAGS" | grep -A1 -xF "$t" | sed -n 2p)
               REF_T="$t"; git rev-parse -q --verify "refs/tags/$t" >/dev/null || REF_T=HEAD
               SUBJ=$( { [ -n "$PREV_OF_T" ] && python3 -I scripts/ci/whats_new.py "$PREV_OF_T" "$REF_T" --title 2>/dev/null; } || true)
-              [ -z "$SUBJ" ] && SUBJ=$(git log -1 --pretty=%s "$REF_T" 2>/dev/null)
+              if [ -z "$SUBJ" ] || echo "$SUBJ" | grep -qiE "readme|chore\(deps\)|crowdin"; then
+                SUBJ=$(git log -n 10 --no-merges --pretty=%s "$REF_T" 2>/dev/null | grep -viE "readme|chore\(deps\)|crowdin|docs" | head -1 || true)
+              fi
+              [ -z "$SUBJ" ] && SUBJ="System compatibility and stability improvements"
               SUBJ=$(printf '%s' "$SUBJ" | sed 's/|/\\|/g')
               MARK=""
               if [ "$t" = "$MAJOR_RELEASE" ]; then MARK=" 🚀 **major**"; fi
@@ -820,6 +929,11 @@ jobs:
           (cd files && sha256sum -- "${SUM_NAMES[@]}") > files/SHA256SUMS
           [ "$(wc -l < files/SHA256SUMS)" -eq ${#ASSETS[@]} ] || { echo "::error::SHA256SUMS line count does not match the attached APKs"; exit 1; }
           ASSETS+=("files/SHA256SUMS")
+
+          # Own package (af.shizuku.plus.dhizuku) and own folder, so the Plus/Drop-In picks above
+          # never match it.
+          DHIZUKU_COMPAT_APK=$(find files/dhizuku-compat -name "*.apk" -type f 2>/dev/null | head -1)
+          [ -n "$DHIZUKU_COMPAT_APK" ] && attach "$DHIZUKU_COMPAT_APK" "Shizuku+-Dhizuku-Compat-${VERSION}"
 
           # When promoting from prerelease to stable (IS_PRERELEASE=false via workflow_dispatch
           # without the prerelease flag), delete the existing prerelease first. The push to master

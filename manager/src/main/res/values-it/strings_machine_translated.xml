@@ -28,8 +28,6 @@
     <string name="settings_bold_typography">Tipografia in grassetto</string>
     <string name="settings_expanded_headers">Intestazioni di sezione espanse</string>
     <string name="settings_corner_rounding_override">Arrotondamento angoli</string>
-    <string name="settings_follow_system_animations">Segui animazioni di sistema</string>
-    <string name="settings_follow_system_animations_summary">Rispetta l\'impostazione di velocità delle animazioni del dispositivo nelle Opzioni sviluppatore</string>
     <string name="settings_icon_color_mode">Colori icone bicolore</string>
     <string name="settings_icon_color_mode_summary">Come viene colorato lo sfondo dell\'icona bicolore</string>
     <string name="home_status_service_not_running_summary">%1$s è arrestato</string>
@@ -111,7 +109,6 @@
     <string name="app_management_sort_last_installed">Ultima installazione</string>
     <string name="app_management_sort_last_updated">Ultimo aggiornamento</string>
     <string name="app_management_item_summary_partial_root">⚠ Supporto parziale: alcune funzioni richiedono ancora Shizuku con root</string>
-    <string name="app_management_item_summary_requires_plus">* richiede l\'API avanzata di Shizuku+</string>
     <string name="app_management_bulk_grant">Concedi selezionate</string>
     <string name="app_management_bulk_revoke">Revoca selezionate</string>
     <string name="app_management_bulk_hide">Nascondi selezionate</string>
@@ -184,8 +181,6 @@
     <string name="dhizuku_device_owner_desc">Necessario affinché la modalità Dhizuku condivida i privilegi di Device Owner con le app autorizzate.</string>
     <string name="dhizuku_device_owner_enabled">Dhizuku Device Owner abilitato</string>
     <string name="dhizuku_device_owner_disabled">Dhizuku Device Owner disabilitato</string>
-    <string name="settings_enhanced_api">API avanzata di Shizuku+</string>
-    <string name="settings_enhanced_api_summary">Abilita interfacce di sistema avanzate per utenti esperti. Necessaria per tutte le funzioni esclusive di Shizuku+.</string>
     <string name="settings_themed_icon">Icona app tematica</string>
     <string name="settings_themed_icon_summary">Usa una versione dell\'icona di Shizuku+ colorata con Material You quando il launcher supporta le icone tematiche.</string>
     <string name="settings_themed_icon_open_settings">Apri impostazioni icona</string>
@@ -226,7 +221,6 @@
     <string name="settings_ai_automation_experimental">Automazione IA sperimentale</string>
     <string name="settings_ai_automation_experimental_summary">Abilita simulazione di gesti, acquisizione di pixel e inserimento di testo per l\'automazione guidata dall\'IA</string>
     <string name="settings_keystore_fallback">Fallback KeyStore software</string>
-    <string name="settings_keystore_fallback_summary">Memorizza in cache la chiave RSA di ADB crittografata con una chiave AES software quando il KeyStore hardware non funziona (ad es. Samsung Knox). Riduce le richieste di associazione ma diminuisce la sicurezza.</string>
     <string name="settings_samsung_uid_escalation">Escalation UID di sistema Samsung</string>
     <string name="settings_samsung_uid_escalation_summary">Tenta di ottenere l\'UID 1000 (system) usando un exploit specifico per dispositivi Samsung non aggiornati (di pascua28). Usalo a tuo rischio.</string>
     <string name="settings_display_tuner_plus_title">Display Tuner</string>
@@ -271,7 +265,6 @@
     <string name="help_network_governor_plus_detail">Network Governor offre accesso privilegiato a INetworkPolicyManager e alle impostazioni DNS privato. Può applicare POLICY_REJECT_ALL alle singole app, fornendo un firewall solido a livello di sistema che funziona anche su connessioni Wi-Fi e 5G senza un tunnel VPN attivo.</string>
     <string name="help_activity_manager_plus_title">Informazioni su Controllo avanzato dei processi</string>
     <string name="help_activity_manager_plus_detail">Il Controllo avanzato dei processi consente al server di aggirare le restrizioni standard di ibernazione e standby delle app. Può forzare le app nel bucket di standby RESTRICTED o eseguire un vero deepForceStop (terminando tutti i servizi e i processi in background), essenziale per gli strumenti di risparmio batteria più aggressivi.</string>
-    <string name="settings_plus_category_developer">Opzioni sviluppatore (sperimentali)</string>
     <string name="settings_root_magisk_mocking">Simulazione ambiente Magisk</string>
     <string name="settings_root_magisk_mocking_summary">Simula binari, proprietà e cartelle interne di Magisk per ingannare le applicazioni che rilevano il root.</string>
     <string name="settings_root_auto_grant">Bridge di approvazione automatica</string>
@@ -288,10 +281,8 @@
     <string name="help_root_file_interceptor_detail">Quando le app copiano file in /data/data usando una shell standard, spesso perdono proprietà e contesti SELinux. Questo modulo aggiunge automaticamente flag come --preserve=all per mantenere l\'integrità dei file ed evitare crash delle app.</string>
     <string name="help_root_busybox_title">Informazioni sulla simulazione di BusyBox</string>
     <string name="help_root_busybox_detail">BusyBox è una suite di utilità Unix comune sui dispositivi con root. Alcune app root più vecchie ne verificano l\'esistenza prima di eseguire la propria logica. Questo modulo restituisce una risposta di successo simulata per il comando \'busybox\'.</string>
-    <string name="settings_vector_summary">Abilita il rendering vettoriale accelerato via hardware per migliorare le prestazioni grafiche</string>
     <string name="settings_experimental_root_summary">Abilita il livello di compatibilità per le operazioni basate su root tramite Shizuku</string>
     <string name="settings_spoof_device_summary">Segnala alle app un modello di dispositivo diverso per motivi di compatibilità o test</string>
-    <string name="settings_vector_experimental">Accelerazione vettoriale</string>
     <string name="settings_experimental_root_experimental">Compatibilità root sperimentale</string>
     <string name="settings_spoof_device_experimental">Falsifica identità dispositivo</string>
     <string name="settings_open_source_licenses">Licenze open source</string>
@@ -388,13 +379,7 @@
     <string name="doctor_check_local_network">Accesso alla rete locale</string>
     <string name="doctor_tip_local_network"><b>Accesso alla rete locale (%1$s)</b>: Android 16/17 richiede questa autorizzazione per rilevare il servizio di debug wireless e connettersi. Senza di essa Shizuku+ non si avvia in modalità ADB, senza alcun avviso. Tocca Correggi per concederla.</string>
     <string name="doctor_button_fix">Correggi</string>
-    <string name="doctor_check_wallet_integrity">Google Wallet &amp; Play Integrity</string>
-    <string name="doctor_wallet_ok">Integrity superato (nessun residuo di root)</string>
     <string name="doctor_wallet_risk_tmp_su">Rischio per la sicurezza (rilevato binario su)</string>
-    <string name="doctor_wallet_risk_magisk">Rischio per la sicurezza (simulazione Magisk attiva)</string>
-    <string name="doctor_wallet_risk_busybox">Rischio per la sicurezza (simulazione BusyBox attiva)</string>
-    <string name="doctor_wallet_risk_spoof">Rischio di attestazione (falsificazione dispositivo attiva)</string>
-    <string name="doctor_tip_wallet_integrity">Google Wallet &amp; app bancarie: la presenza di artefatti root o della simulazione Magisk/BusyBox attiva causa errori del tipo "Il dispositivo non soddisfa gli standard di sicurezza". Esegui la correzione con un tocco per eliminare i binari su e ripristinare la conformità.</string>
     <string name="doctor_fix_wallet_success">Fatto. Esecuzione come root: i file del verdetto Play Integrity sono stati eliminati direttamente da GMS. Apri Google Wallet; dovrebbe funzionare subito.</string>
     <string name="doctor_fix_wallet_success_adb_mode">Fatto. Shizuku è in esecuzione in modalità shell ADB, quindi il file del verdetto Play Integrity su disco non può essere eliminato (solo il root può accedere alla directory dati di GMS).\n\nCosa è stato fatto invece:\n• Processo DroidGuard terminato (cancella il verdetto in memoria)\n• GMS arrestato\n• Tentata la sostituzione del TTL di Play Integrity (induce GMS a ripetere subito l\'attestazione)\n• Richiesto il riscaldamento di una nuova attestazione (avvia una nuova valutazione di DroidGuard con il dispositivo pulito)\n• Dati di Wallet cancellati (forza una nuova richiesta di integrità con un nonce nuovo)\n• Instradamento dei pagamenti NFC riconfermato\n\nProva ad aprire Wallet adesso: dovrebbe riprendersi subito. Se è ancora bloccato, tocca \"Cancella dati Play Services\" qui sotto per un ripristino immediato garantito (dopo dovrai accedere di nuovo a Google).</string>
     <string name="doctor_fix_wallet_success_no_shizuku">Fatto. Shizuku non era in esecuzione, quindi è stato possibile arrestare solo Wallet: il verdetto Play Integrity in cache di GMS è ancora presente.\n\nWallet dovrebbe riprendersi da solo entro circa 1 ora, quando il verdetto scade naturalmente. Per un ripristino immediato, tocca \"Cancella dati Play Services\" qui sotto (dopo dovrai accedere di nuovo a Google).\n\nPer evitarlo la prossima volta, assicurati che Shizuku sia in esecuzione prima di disattivare le funzioni root: consente una pulizia più completa.</string>
@@ -478,7 +463,6 @@
     <string name="settings_main_nav_startup_behavior_title">Avvio &amp; comportamento</string>
     <string name="settings_main_nav_startup_behavior_summary">Opzioni di avvio, watchdog, rete, attività e aggiornamenti</string>
     <string name="settings_main_nav_advanced_diagnostics_title">Avanzate &amp; diagnostica</string>
-    <string name="settings_main_nav_advanced_diagnostics_summary">Log, strumenti ADB e risoluzione dei problemi</string>
     <string name="settings_main_nav_about_summary">Versione, backup &amp; ripristino, licenze e opzioni sviluppatore</string>
     <string name="settings_accent_violet_applied">Viola mezzanotte applicato</string>
     <string name="settings_accent_green_applied">Verde foresta applicato</string>
@@ -527,7 +511,6 @@
     <string name="activity_log_type_other">Evento</string>
     <string name="settings_diagnostics_enabled">Diagnostica impostazioni</string>
     <string name="settings_diagnostics_enabled_summary">Analizza in modo proattivo le configurazioni alla ricerca di conflitti e anomalie</string>
-    <string name="settings_verify_apk_fdroid_title">Indice F-Droid / IzzyOnDroid</string>
     <string name="settings_custom_accent_title">Colore di accento personalizzato</string>
     <string name="settings_behavior_category_startup">Avvio &amp; ripristino</string>
     <string name="settings_advanced_category_diagnostics">Diagnostica</string>
@@ -536,7 +519,6 @@
     <string name="settings_personalization_category_shape_style">Forma &amp; stile icone</string>
     <string name="settings_personalization_category_home_screen">Schermata Home</string>
     <string name="settings_personalization_category_language">Lingua</string>
-    <string name="settings_plus_category_system_performance">Sistema &amp; prestazioni</string>
     <string name="settings_plus_category_security_access">Sicurezza &amp; accesso</string>
     <string name="settings_plus_category_backup_restore">Backup &amp; ripristino</string>
     <string name="settings_root_category_stock_compat">Compatibilità con Shizuku standard</string>
@@ -569,7 +551,6 @@
     <string name="settings_developer_category_debug">Debug &amp; diagnostica</string>
     <string name="settings_plus_category_device_owner_tools">Strumenti Device Owner</string>
     <string name="settings_developer_options">Opzioni sviluppatore</string>
-    <string name="settings_developer_options_summary">Virtualizzazione, falsificazione del dispositivo e funzioni sperimentali</string>
     <string name="settings_auto_update_title">Controllo automatico aggiornamenti</string>
     <string name="settings_auto_update_summary">Cerca automaticamente nuove versioni all\'avvio dell\'app</string>
     <string name="settings_auto_install_title">Installazione automatica aggiornamenti</string>
@@ -682,10 +663,8 @@
     <string name="settings_shadow_binder">Shadow Binder</string>
     <string name="settings_shadow_binder_summary">Intercetta e simula le chiamate ai servizi di sistema per nascondere informazioni del dispositivo o lo stato delle app</string>
     <string name="settings_shadow_binder_hidden_packages">Pacchetti nascosti</string>
-    <string name="settings_shadow_binder_hidden_packages_summary">Elenco di nomi di pacchetto separati da virgola da nascondere alle altre app. Se hai installato sia Shizuku originale che Shizuku+, aggiungi entrambi (moe.shizuku.privileged.api, af.shizuku.manager) per evitare conflitti.</string>
     <string name="settings_automation_trusted_networks">Reti attendibili</string>
     <string name="settings_automation_auto_hide_packages">Nascondi automaticamente in primo piano</string>
-    <string name="settings_automation_auto_hide_packages_summary">App che vengono aggiunte automaticamente all\'elenco nascosto di Shadow Binder solo mentre sono aperte, oltre all\'elenco Pacchetti nascosti qui sopra. Lascia vuoto per gestire i pacchetti nascosti manualmente.</string>
     <string name="settings_companion_mode">Mostra scheda Companion</string>
     <string name="settings_companion_mode_summary">Mostra una scheda per aprire rapidamente Shizuku originale. Nota: può essere in esecuzione un solo servizio Shizuku alla volta; usala per passare dall\'uno all\'altro.</string>
     <string name="settings_companion_fallback">Fallback in caso di crash</string>
@@ -700,7 +679,6 @@
     <string name="app_management_search_hint">Cerca app</string>
     <string name="verify_virustotal_key_title">Chiave API VirusTotal</string>
     <string name="verify_virustotal_key_required">Per usare la scansione VirusTotal è necessaria una chiave API</string>
-    <string name="verify_pithus_key_title">Chiave API Pithus (facoltativa)</string>
     <string name="verify_api_key_hint">Tocca per inserire la chiave API</string>
     <string name="verify_api_key_configured">Chiave API salvata · tocca per aggiornare</string>
     <string name="verify_get_api_key">Ottieni chiave API</string>
@@ -861,7 +839,6 @@
     <string name="device_control_shutdown_confirm">Vuoi davvero spegnere il dispositivo?</string>
     <string name="nav_back">Indietro</string>
     <string name="help_stealth_mode_title">Modalità invisibile</string>
-    <string name="help_stealth_mode_detail">Intercetta le query a PackageManager a livello Binder e restituisce "non installato" per i pacchetti ShizukuPlus e Shizuku. Le app che usano PM per rilevare strumenti root (app bancarie, controlli DRM) non li troveranno. Nota: li nasconde solo dalle query a PackageManager; la modalità sviluppatore e il debug USB restano visibili alle app che controllano direttamente le impostazioni di Android.</string>
     <string name="corner_style_sharp">Spigoloso / Piatto</string>
     <string name="home_permission_manager_title">Gestione permessi</string>
     <string name="home_permission_manager_summary">Concedi permessi a livello shell a qualsiasi app senza root</string>
@@ -960,7 +937,6 @@
     <string name="settings_allow_automation_plugin_title">Consenti app di automazione</string>
     <string name="settings_allow_automation_plugin_summary">Consente a Tasker e altre app compatibili con Locale di avviare e arrestare Shizuku+. Qualsiasi app installata può usare questa funzione, quindi attivala solo se usi tali automazioni.</string>
     <string name="settings_usb_phone_switch_notify">Notifica di connessione e commutazione USB</string>
-    <string name="settings_usb_phone_switch_notify_summary">Fissa una notifica con impostazioni rapide e scorciatoie degli strumenti quando collegato a un telefono o dispositivo USB</string>
     <string name="su_bridge_report_not_connected">Shizuku non è connesso. Avvia il servizio Shizuku dalla schermata home, quindi riprova.</string>
     <string name="su_bridge_report_deploy_failed">❌ Impossibile distribuire il bridge a /data/local/tmp.</string>
     <string name="su_bridge_report_deploy_reason">Motivo: %1$s</string>
@@ -1018,7 +994,6 @@
     <string name="settings_hide_launcher_icon">Nascondi icona del launcher</string>
     <string name="settings_hide_launcher_icon_summary">Rimuovi l\'app dal launcher. Apri tramite ADB o un\'altra app.</string>
     <string name="settings_stealth_mode_pkg_query">Filtro query pacchetto</string>
-    <string name="settings_stealth_mode_pkg_query_summary">Nascondi Shizuku dalle query dei pacchetti di altre app</string>
     <string name="settings_ai_bridge_title">AI Bridge e NPU</string>
     <string name="tcp_guard_title">Il debug TCP è aperto su una rete non attendibile</string>
     <string name="tcp_guard_text">La porta TCP ADB %1$d è in ascolto e %2$s. Chiudila a meno che non ne hai bisogno adesso.</string>

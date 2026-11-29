@@ -15,6 +15,7 @@ import af.shizuku.manager.starter.Starter
 import af.shizuku.manager.utils.EnvironmentUtils
 import af.shizuku.manager.utils.HeadlessLogger
 import af.shizuku.manager.utils.ManagerActivityLog
+import af.shizuku.manager.utils.SettingsHelper
 import af.shizuku.manager.utils.SettingsPage
 import af.shizuku.manager.utils.ShizukuStateMachine
 import af.shizuku.manager.utils.UserStopFlag
@@ -131,7 +132,7 @@ object ShizukuReceiverStarter {
             val app = context.applicationContext
             rootStarts.execute { rootStart(app, forceStart) }
         } else if (ShizukuSettings.getLastLaunchMode() == LaunchMethod.ADB) {
-            if (context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) {
+            if (SettingsHelper.canToggleAdb(context)) {
                 HeadlessLogger.i(LOG, "start: adb, queueing the start worker (explicit=$forceStart${if (quiet) ", quiet" else ""})")
                 AdbStartWorker.enqueue(context, explicit = forceStart, quiet = quiet)
             } else {
@@ -157,7 +158,7 @@ object ShizukuReceiverStarter {
                 rootStarts.execute { rootStart(app, forceStart) }
             } else if (ShizukuSettings.getTcpMode() ||
                 EnvironmentUtils.getAdbTcpPort() > 0 ||
-                context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+                SettingsHelper.hasWriteSecureSettings(context)
             ) {
                 Timber.tag(AppConstants.TAG).i("Unknown launch mode, falling back to ADB start")
                 HeadlessLogger.i(LOG, "start: launch mode ${ShizukuSettings.getLastLaunchMode()} unknown; trying adb (explicit=$forceStart)")
@@ -678,17 +679,17 @@ object ShizukuReceiverStarter {
         if (!Shell.getShell().isRoot) {
             Shell.getCachedShell()?.close()
             // Plan B: Try direct su binary execution if su lives outside standard PATH (e.g. KernelSU / APatch / custom_su_path)
-            val fallbackSu = EnvironmentUtils.findSuBinary()
-            if (fallbackSu != null) {
+            val suCandidates = EnvironmentUtils.findSuBinaries()
+            if (suCandidates.isNotEmpty()) {
                 // Receivers call start() on the main thread and the direct su run can take up to
                 // 15 s (root prompt); keep it off the main thread, past the broadcast ANR limit.
                 ShizukuStateMachine.set(ShizukuStateMachine.State.STARTING)
                 scope.launch(Dispatchers.IO) {
-                    if (EnvironmentUtils.runWithSuBinary(fallbackSu, Starter.internalCommand)) {
+                    if (suCandidates.any { EnvironmentUtils.runWithSuBinary(it, Starter.internalCommand) }) {
                         ShizukuStateMachine.update()
                         return@launch
                     }
-                    Timber.tag(AppConstants.TAG).w("Direct su fallback ($fallbackSu) failed")
+                    Timber.tag(AppConstants.TAG).w("Direct su fallback failed for %s", suCandidates)
                     recoverFromFailedStart()
                     Sentry.addBreadcrumb(
                         Breadcrumb("Background Root start failed - direct su failed").apply {
@@ -748,7 +749,8 @@ object ShizukuReceiverStarter {
         if (ShizukuStateMachine.isRunning()) return
         if (!ShizukuSettings.isRootToAdbFallbackEnabled()) return
         val canTryAdb =
-            context.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED ||
+            af.shizuku.manager.utils.SettingsHelper
+                .canToggleAdb(context) ||
                 ShizukuSettings.getTcpMode() ||
                 EnvironmentUtils.getAdbTcpPort() > 0
         if (canTryAdb && (forceStart || !AdbAuthWait.isUnanswered()) && !AdbAuthWait.isWaiting()) {
@@ -773,7 +775,7 @@ object ShizukuReceiverStarter {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureChannel(context)
 
-        val webpageIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/thejaustin/ShizukuPlus/wiki#shizuku-isnt-starting-on-boot-for-me"))
+        val webpageIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/thejaustin/ShizukuPlus/wiki/ShizukuPlus-Knowledgebase#shizuku-isnt-starting-on-boot-for-me"))
         val pendingWebpageIntent =
             PendingIntent.getActivity(
                 context,

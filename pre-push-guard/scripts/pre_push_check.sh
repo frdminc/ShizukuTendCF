@@ -308,12 +308,12 @@ else
 fi
 
 # 23. XML settings string reference integrity - each @string/foo in settings_*.xml must
-# have a <string name="foo"> entry in strings.xml. aapt2 only catches this at
+# have a <string name="foo"> entry in values/strings*.xml. aapt2 only catches this at
 # resource-link time (too late for the pre-push guard unless Gradle runs).
 step "Checking settings XML string references resolve"
 MISSING_STRINGS=$(python3 - <<'PYEOF'
 import re, glob
-strings_xml = open('manager/src/main/res/values/strings.xml', encoding='utf-8').read()
+strings_xml = ''.join(open(f, encoding='utf-8').read() for f in glob.glob('manager/src/main/res/values/strings*.xml'))
 defined = set(re.findall(r'<string name="([^"]+)"', strings_xml))
 missing = []
 for f in glob.glob('manager/src/main/res/xml/settings_*.xml'):
@@ -353,9 +353,15 @@ for restype in defined:
     for f in glob.glob(f'manager/src/main/res/{restype}*/*') + glob.glob(f'core/*/src/main/res/{restype}*/*'):
         defined[restype].add(os.path.splitext(os.path.basename(f))[0])
 
+# Material / AppCompat ship these (e.g. the split button's m3_split_button_chevron_avd); aapt2
+# still checks they exist when Gradle links resources.
+LIBRARY_PREFIXES = ('m3_', 'mtrl_', 'abc_')
+
 missing = []
 for f in glob.glob('manager/src/main/res/**/*.xml', recursive=True) + glob.glob('core/*/src/main/res/**/*.xml', recursive=True):
     for restype, name in re.findall(r'@(drawable|mipmap)/([A-Za-z0-9_]+)', open(f, encoding='utf-8').read()):
+        if restype == 'drawable' and name.startswith(LIBRARY_PREFIXES):
+            continue
         if name not in defined[restype]:
             missing.append(f'  {f}: @{restype}/{name}')
 for line in sorted(set(missing)):
@@ -434,6 +440,26 @@ if [ ! -z "$MISSING_STYLE_REFS" ]; then
     ERRORS=$((ERRORS + 1))
 else
     echo -e "${COLOR_GREEN}PASS${COLOR_RESET}"
+fi
+
+# 27. Provider authorities owned by other apps. An authority is device-unique, so claiming one
+# that another installed app declares makes Android refuse our install/update with
+# INSTALL_FAILED_CONFLICTING_PROVIDER ("App not installed"). 8f1caec8 shipped Dhizuku's own
+# server authorities and blocked updates for everyone with Dhizuku installed (#670).
+# dhizuku-compat/ is deliberately NOT scanned: that optional add-on exists to claim
+# com.rosan.dhizuku.server.provider for Dhizuku-API <= 2.4 clients and ships as its own APK.
+step "Checking manifests don't claim other apps' provider authorities"
+FOREIGN_AUTH=$(grep -rnoE 'android:authorities="[^"]*"' --include=AndroidManifest.xml manager/src compat/src 2>/dev/null \
+    | grep -E '[";]com\.rosan\.dhizuku\.(server|dhizuku_server)\.provider[";]' || true)
+# The stock Shizuku authority belongs only to the Drop-In flavor (same package as stock Shizuku).
+FOREIGN_AUTH+=$(grep -rnoE 'android:authorities="[^"]*"' manager/src/main/AndroidManifest.xml manager/src/shizukuplus/AndroidManifest.xml 2>/dev/null \
+    | grep -E '[";]moe\.shizuku\.privileged\.api[";]' || true)
+if [ -z "$FOREIGN_AUTH" ]; then
+    echo -e "${COLOR_GREEN}PASS${COLOR_RESET}"
+else
+    echo -e "${COLOR_RED}FAIL${COLOR_RESET} (authority owned by another app; installs will fail next to it)"
+    echo "$FOREIGN_AUTH"
+    ERRORS=$((ERRORS + 1))
 fi
 
 # 17. Dry-Run Build Validation

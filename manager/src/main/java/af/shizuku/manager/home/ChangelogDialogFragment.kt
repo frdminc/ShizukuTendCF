@@ -16,7 +16,10 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -138,9 +141,28 @@ class ChangelogDialogFragment : BottomSheetDialogFragment() {
 
         fun formatNotes(rawNotes: String): String {
             if (rawNotes.isBlank()) return ""
+            val rawNotes =
+                af.shizuku.manager.home.changelog.ChangelogParser
+                    .plainify(rawNotes)
+
+            // When a release contains a curated "What's new" section, use it directly instead of
+            // unrolling folded developer commit dumps into the user dialog.
+            val hasCuratedNotes =
+                rawNotes.contains("## What's new") &&
+                    rawNotes.substringAfter("## What's new").substringBefore("<details>").lines().any { line ->
+                        Regex("""^[-*•+]\s+\S+""").containsMatchIn(line.trim())
+                    }
+            val notesToProcess =
+                if (hasCuratedNotes) {
+                    val beforeDetails = rawNotes.substringBefore("<details>")
+                    val afterDetails = if (rawNotes.contains("</details>")) rawNotes.substringAfter("</details>") else ""
+                    beforeDetails + "\n\n" + afterDetails
+                } else {
+                    rawNotes
+                }
 
             val unwrapped =
-                rawNotes
+                notesToProcess
                     .replace(Regex("""<details>\s*<summary>(.*?)</summary>""", RegexOption.IGNORE_CASE), "\n\n#### $1\n\n")
                     .replace(Regex("""</details>""", RegexOption.IGNORE_CASE), "")
 
@@ -176,12 +198,16 @@ class ChangelogDialogFragment : BottomSheetDialogFragment() {
                     recLines
                         .filter { l ->
                             val t = l.trim()
-                            t.startsWith(">") ||
-                                t.startsWith("|") ||
-                                t.startsWith("###") ||
-                                t.startsWith("-") ||
-                                t.startsWith("•") ||
-                                t.startsWith("*")
+                            !t.contains("readme", ignoreCase = true) &&
+                                !t.contains("crowdin", ignoreCase = true) &&
+                                (
+                                    t.startsWith(">") ||
+                                        t.startsWith("|") ||
+                                        t.startsWith("###") ||
+                                        t.startsWith("-") ||
+                                        t.startsWith("•") ||
+                                        t.startsWith("*")
+                                )
                         }.joinToString("\n")
                         .trim()
 
@@ -215,6 +241,16 @@ class ChangelogDialogFragment : BottomSheetDialogFragment() {
         savedInstanceState: Bundle?,
     ) {
         super.onViewCreated(view, savedInstanceState)
+
+        val bottomActions = view.findViewById<View>(R.id.btn_close)?.parent as? View
+        if (bottomActions != null) {
+            val initialPaddingBottom = bottomActions.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(bottomActions) { v, insets ->
+                val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+                v.updatePadding(bottom = initialPaddingBottom + nav.bottom)
+                insets
+            }
+        }
 
         val tagName = arguments?.getString(ARG_TAG_NAME) ?: ""
         val releases = parseReleases(arguments?.getString(ARG_RELEASES_JSON))

@@ -5,7 +5,10 @@ import af.shizuku.manager.ShizukuSettings
 import android.os.Bundle
 import androidx.preference.TwoStatePreference
 
-/** Experimental features anyone can try - the low-risk counterpart to Developer options. */
+/**
+ * Experimental features: the one home for features still in development. The "Developer previews"
+ * category only shows once Developer options are unlocked.
+ */
 class ExperimentalSettingsFragment : BaseSettingsFragment() {
     override fun getTitle(): CharSequence? = getString(R.string.settings_experimental_title)
 
@@ -44,46 +47,30 @@ class ExperimentalSettingsFragment : BaseSettingsFragment() {
             true
         }
 
-        // Floating navigation bar: its options only matter while it's on - hide, don't grey out.
-        val navToggle = findPreference<TwoStatePreference>(af.shizuku.manager.widget.FloatingNavBar.KEY_ENABLED)
-        val navChildren =
-            listOf(
-                af.shizuku.manager.widget.FloatingNavBar.KEY_STYLE,
-                af.shizuku.manager.widget.FloatingNavBar.KEY_TABS,
-                ShizukuSettings.Keys.KEY_FLOATING_NAV_LABEL_MODE,
-                ShizukuSettings.Keys.KEY_FLOATING_NAV_AUTOHIDE,
-            ).mapNotNull { findPreference<androidx.preference.Preference>(it) }
-
-        fun syncNavChildren(on: Boolean) = navChildren.forEach { it.setAvailable(on) }
-        syncNavChildren(navToggle?.isChecked == true)
-        navToggle?.setOnPreferenceChangeListener { _, v ->
-            syncNavChildren((v as? Boolean) == true)
-            true
-        }
-        findPreference<androidx.preference.MultiSelectListPreference>(af.shizuku.manager.widget.FloatingNavBar.KEY_TABS)?.apply {
-            fun describe(values: Set<String>) {
-                val names =
-                    entryValues
-                        .zip(entries)
-                        .filter { (v, _) -> v.toString() in values }
-                        .joinToString(", ") { it.second }
-                summary = getString(R.string.settings_floating_nav_tabs_summary, names)
-            }
-            describe(values)
-            setOnPreferenceChangeListener { _, v ->
-                @Suppress("UNCHECKED_CAST")
-                val tabs = v as Set<String>
-                // M3: a navigation bar has at least 3 destinations (Home and Settings always show).
-                if (tabs.isEmpty()) return@setOnPreferenceChangeListener false
-                describe(tabs)
+        // Per-surface looks apply to Home and the nav bar, so recreate to show the change.
+        for (key in listOf("style_status_buttons", "style_nav_bar", "corners_nav_bar")) {
+            findPreference<androidx.preference.Preference>(key)?.setOnPreferenceChangeListener { _, _ ->
+                view?.post { (activity as? af.shizuku.core.ui.AppActivity)?.recreateWithoutTransition() }
                 true
             }
         }
 
-        // Device control home card: a Plus feature, so the server needs the new value. The change
-        // listener runs before the switch persists it - sync on the next frame, once it has.
-        findPreference<TwoStatePreference>(ShizukuSettings.Keys.KEY_DEVICE_CONTROL_HOME_ENABLED)?.setOnPreferenceChangeListener { _, _ ->
-            view?.post { ShizukuSettings.syncAllPlusFeaturesToServer() }
+        // Developer previews: the riskier in-development features, kept behind the Developer
+        // options unlock (About > tap the version 7 times), as before they moved here.
+        findPreference<androidx.preference.Preference>("category_experimental")?.isVisible =
+            ShizukuSettings.isDevOptionsUnlocked()
+
+        // Switches that can't do anything yet stay out of sight unless Developer options are
+        // unlocked or they are already on.
+        hideUnlessUsed(
+            listOf("avf_manager_enabled", "continuity_bridge_enabled", "usb_phone_switch_notify", "software_keystore_fallback_enabled"),
+        )
+
+        // Validated by setSpoofTarget; not a Plus row, so sync it here.
+        findPreference<rikka.preference.SimpleMenuPreference>(ShizukuSettings.Keys.KEY_SPOOF_TARGET)?.setOnPreferenceChangeListener { _, v ->
+            val target = v as? String ?: return@setOnPreferenceChangeListener false
+            ShizukuSettings.setSpoofTarget(target)
+            ShizukuSettings.syncAllPlusFeaturesToServer()
             true
         }
     }

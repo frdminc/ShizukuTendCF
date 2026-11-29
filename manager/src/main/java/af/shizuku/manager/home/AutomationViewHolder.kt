@@ -6,6 +6,8 @@ import af.shizuku.manager.ShizukuSettings
 import af.shizuku.manager.databinding.HomeAutomationBinding
 import af.shizuku.manager.databinding.HomeAutomationBottomSheetBinding
 import af.shizuku.manager.databinding.HomeItemContainerBinding
+import af.shizuku.manager.ktx.findActivity
+import af.shizuku.manager.ktx.startWithSceneTransition
 import af.shizuku.manager.ktx.toHtml
 import af.shizuku.manager.utils.EnvironmentUtils
 import af.shizuku.manager.utils.IconStyleHelper
@@ -13,12 +15,14 @@ import android.os.Build
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import rikka.core.util.ClipboardUtils
 import rikka.html.text.HtmlCompat
 import rikka.recyclerview.BaseViewHolder
 import rikka.recyclerview.BaseViewHolder.Creator
@@ -46,6 +50,12 @@ class AutomationViewHolder(
 
     init {
         HomeEditMode.bindCardGestures(containerBinding, this)
+        binding.buttonProfiles.setOnClickListener { v ->
+            val activity = v.context.findActivity<android.app.Activity>() ?: return@setOnClickListener
+            activity.startWithSceneTransition(
+                android.content.Intent(activity, af.shizuku.manager.automation.AppProfilesActivity::class.java),
+            )
+        }
         binding.button1.setOnClickListener { v ->
             val context = v.context
             val authToken =
@@ -99,7 +109,15 @@ class AutomationViewHolder(
                     layout.setEndIconOnClickListener { v ->
                         val context = v.context
                         if (
-                            ClipboardUtils.put(context, input.text) &&
+                            // Marked sensitive: the fields carry the automation token.
+                            runCatching {
+                                context
+                                    .getSystemService(android.content.ClipboardManager::class.java)
+                                    .setPrimaryClip(
+                                        af.shizuku.manager.utils
+                                            .sensitivePlainText("Shizuku+", input.text ?: ""),
+                                    )
+                            }.isSuccess &&
                             Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2
                         ) {
                             Toast
@@ -145,6 +163,11 @@ class AutomationViewHolder(
 
             BottomSheetDialog(context).apply {
                 setContentView(sheetBinding.root)
+                ViewCompat.setOnApplyWindowInsetsListener(sheetBinding.root) { v, insets ->
+                    val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+                    v.updatePadding(bottom = (24 * context.resources.displayMetrics.density).toInt() + nav.bottom)
+                    insets
+                }
                 show()
             }
         }
@@ -152,7 +175,7 @@ class AutomationViewHolder(
         if (
             Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
             !EnvironmentUtils.isTelevision() &&
-            !EnvironmentUtils.isRooted()
+            !EnvironmentUtils.isRootAvailableNow()
         ) {
             binding.text2.apply {
                 isVisible = true

@@ -19,7 +19,6 @@ import android.content.IContentProvider;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
-import android.content.pm.Signature;
 import android.content.pm.PackageManager;
 import android.content.pm.UserInfo;
 import android.ddm.DdmHandleAppName;
@@ -65,6 +64,7 @@ import af.shizuku.server.IPrivilegedDataSource;
 import af.shizuku.server.IBackupRestorePlus;
 import af.shizuku.server.IApkPatcher;
 import af.shizuku.server.IDeviceControlPlus;
+import af.shizuku.server.ITaskManagerPlus;
 import rikka.hidden.compat.ActivityManagerApis;
 import rikka.hidden.compat.DeviceIdleControllerApis;
 import rikka.hidden.compat.PackageManagerApis;
@@ -126,7 +126,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
      */
     public static ApplicationInfo getManagerApplicationInfo() {
         try {
-            return Android17Compat.getApplicationInfo(MANAGER_APPLICATION_ID, 0, 0);
+            return ManagerFlavours.primary();
         } catch (Throwable t) {
             LOGGER.w(t, "cannot look up the manager %s", MANAGER_APPLICATION_ID);
             return null;
@@ -167,6 +167,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     private final Lazy<OverlayManagerPlusImpl> overlayManagerPlus = new Lazy<>(OverlayManagerPlusImpl::new);
     private final Lazy<NetworkGovernorPlusImpl> networkGovernorPlus = new Lazy<>(NetworkGovernorPlusImpl::new);
     private final Lazy<ActivityManagerPlusImpl> activityManagerPlus = new Lazy<>(ActivityManagerPlusImpl::new);
+    private final Lazy<TaskManagerPlusImpl> taskManagerPlus = new Lazy<>(TaskManagerPlusImpl::new);
     private final Lazy<StatusBarGovernorPlusImpl> statusBarGovernorPlus = new Lazy<>(StatusBarGovernorPlusImpl::new);
     private final Lazy<PackageGovernorPlusImpl> packageGovernorPlus = new Lazy<>(PackageGovernorPlusImpl::new);
     private final Lazy<DisplayTunerPlusImpl> displayTunerPlus = new Lazy<>(DisplayTunerPlusImpl::new);
@@ -240,7 +241,9 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                 if (pkg == null) continue;
                 // The other flavor's package only while it is signed like the manager, checked
                 // again now, and only under the uid that check found.
-                if (!pkg.equals(MANAGER_APPLICATION_ID)) {
+                if (pkg.equals(MANAGER_APPLICATION_ID)) {
+                    if (getManagerApplicationInfo() == null) continue;
+                } else {
                     int checkedUid = recheckSecondaryManager();
                     if (checkedUid < 0) continue;
                     ApplicationInfo current = Android17Compat.getApplicationInfo(pkg, 0, userId);
@@ -376,27 +379,63 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         LOGGER.i("phantom killer: %s unavailable (%s)", mechanism, reason);
     }
 
+    /**
+     * Applies the user's ADB authorization time limit ("system" leaves Android's own value alone,
+     * "never" writes 0, otherwise a number of hours). Only an ADB-started server (uid 2000) depends
+     * on that authorization, so a root server never touches it. Returns true when a value was written.
+     */
+    private boolean applyAdbAuthTimeout(String setting) {
+        if (android.os.Process.myUid() != 2000 || setting == null || "system".equals(setting)) return false;
+        String millis;
+        if ("never".equals(setting)) {
+            millis = "0";
+        } else {
+            try {
+                long hours = Long.parseLong(setting);
+                if (hours <= 0 || hours > 24 * 365) return false;
+                millis = String.valueOf(hours * 3600_000L);
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        int userId = UserHandleCompat.getUserId(android.os.Process.myUid());
+        IContentProvider settingsProvider;
+        try {
+            settingsProvider = ActivityManagerApis.getContentProviderExternal(
+                    "settings", userId, null, "com.android.shell");
+        } catch (Exception e) {
+            LOGGER.w("failed to get settings provider", e);
+            return false;
+        }
+        if (settingsProvider == null) return false;
+        try {
+            Bundle extras = new Bundle();
+            extras.putString("value", millis);
+            // A null calling package made SettingsProvider.isChangeAllowed() throw an NPE inside
+            // system_server on Android 16, so the write used to silently never happen.
+            IContentProviderUtils.callCompat(settingsProvider, "com.android.shell", "settings",
+                    "PUT_global", "adb_allowed_connection_time", extras);
+            LOGGER.i("ADB authorization time limit set to %s", setting);
+            return true;
+        } catch (Exception e) {
+            LOGGER.w("failed to update adb_allowed_connection_time", e);
+            return false;
+        } finally {
+            try {
+                ActivityManagerApis.removeContentProviderExternal("settings", null);
+            } catch (Throwable t) {
+                LOGGER.w(t, "removeContentProviderExternal(settings)");
+            }
+        }
+    }
+
     private void ensureAdbTcpPersistence() {
         try {
             int uid = android.os.Process.myUid();
             int userId = UserHandleCompat.getUserId(uid);
 
-            // 1. Keep ADB authorization alive across USB disconnect
-            IContentProvider settingsProvider = ActivityManagerApis.getContentProviderExternal(
-                    "settings", userId, null, "com.android.shell");
-            if (settingsProvider != null) {
-                try {
-                    Bundle authTimeout = new Bundle();
-                    authTimeout.putString("value", "0");
-                    IContentProviderUtils.callCompat(
-                            settingsProvider, null, "settings",
-                            "PUT_global", "adb_allowed_connection_time", authTimeout);
-                    // Note: Never forcefully overwrite adb_enabled to "1", as that overrides
-                    // user Developer Options preference and causes issues for apps checking debugging status.
-                } catch (Exception e) {
-                    LOGGER.w("failed to update adb settings via ContentProvider", e);
-                }
-            }
+            // 1. The ADB authorization time limit is user-controlled ("adb_auth_timeout"); the manager
+            // syncs it after connecting (see setPlusSetting), so nothing is written here.
 
             // 2. Only ensure active TCP port if persistent TCP mode is configured/enabled by the user
             if (uid == 2000 || uid == 0) {
@@ -455,12 +494,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         clientManager = getClientManager();
         aiCorePlus = new AICorePlusImpl(clientManager, this);
 
-        ApkChangedObservers.start(ai.sourceDir, () -> {
-            if (getManagerApplicationInfo() == null) {
-                LOGGER.w("manager app is uninstalled in user 0, exiting...");
-                saveConfigAndExit(ServerConstants.MANAGER_APP_NOT_FOUND);
-            }
-        });
+        watchManagerApk(ai.sourceDir);
 
         BinderSender.register(this);
 
@@ -494,8 +528,10 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         mainHandler.post(() -> {
             grantManagerEssentialPermissions();
             migratePermissionGrants();
-            sendBinderToClient();
+            // The manager first: the client pass makes a burst of provider calls, and one slow or
+            // frozen app in it would otherwise hold up the manager's connection behind it.
             sendBinderToManager();
+            sendBinderToClient();
         });
 
         // No proactive auto-grant: granting every shell-grantable permission (WRITE_SECURE_SETTINGS,
@@ -599,7 +635,12 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         int cleanManagerAppId = UserHandleCompat.getAppId(managerAppId);
         int secondary = secondaryManagerAppId;
         int cleanSecondaryAppId = secondary >= 0 ? UserHandleCompat.getAppId(secondary) : -1;
-        return cleanAppId == cleanManagerAppId || (cleanSecondaryAppId != -1 && cleanAppId == cleanSecondaryAppId);
+        if (cleanAppId == cleanManagerAppId) {
+            ApplicationInfo primary = getManagerApplicationInfo();
+            return primary != null && UserHandleCompat.getAppId(primary.uid) == cleanAppId;
+        }
+        return cleanSecondaryAppId != -1 && cleanAppId == cleanSecondaryAppId
+                && recheckSecondaryManager() == secondary;
     }
 
     // Re-resolve the manager (and secondary flavor) uids at most once every few seconds, to recover
@@ -619,6 +660,26 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         applySecondaryManager(ManagerFlavours.resolveSecondary(), true);
         LOGGER.i("Re-resolved manager appId=%d secondary=%d", managerAppId, secondaryManagerAppId);
         return true;
+    }
+
+    private static final long MANAGER_APK_SETTLE_MS = 1500;
+
+    /**
+     * Watches the manager's APK and automatically re-arms after updates.
+     * When the manager is updated, Android moves the APK to a new directory.
+     * Re-arming the watch on the new folder ensures subsequent updates or uninstalls are detected.
+     */
+    private void watchManagerApk(String sourceDir) {
+        ApkChangedObservers.start(sourceDir, () -> mainHandler.postDelayed(() -> {
+            ApplicationInfo now = getManagerApplicationInfo();
+            if (now == null) {
+                LOGGER.w("manager app is uninstalled in user 0, exiting...");
+                saveConfigAndExit(ServerConstants.MANAGER_APP_NOT_FOUND);
+                return;
+            }
+            refreshManagerAppIdsThrottled();
+            watchManagerApk(now.sourceDir);
+        }, MANAGER_APK_SETTLE_MS));
     }
 
     /**
@@ -864,7 +925,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         }
 
         synchronized (this) {
-            ClientRecord existing = clientManager.findClient(callingUid, callingPid);
+            ClientRecord existing = clientManager.findClientExact(callingUid, callingPid);
             if (existing == null) {
                 clientRecord = clientManager.addClient(callingUid, callingPid, application, requestPackageName, apiVersion);
                 if (clientRecord == null) {
@@ -948,6 +1009,11 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     private static void scheduleBindApplicationRetry(IShizukuApplication application, Bundle reply,
                                                        String requestPackageName, int userId, int attempt) {
         HandlerUtil.getMainHandler().postDelayed(() -> {
+            IBinder binder = application.asBinder();
+            if (binder != null && !binder.isBinderAlive()) {
+                LOGGER.w("Skipping bindApplication retry for %s: binder is dead", requestPackageName);
+                return;
+            }
             // Re-apply the whitelist on each retry: the initial addPowerSaveTempWhitelistApp()
             // in attachApplication() may have been called while the process was still frozen,
             // and some OEM schedulers (Xiaomi/Samsung) need the signal refreshed to actually
@@ -1008,7 +1074,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         // root_magisk_mocking default to OFF there, so they must not be ON here either: a server
         // started by the watchdog or at boot would otherwise run them even for a user who turned
         // them off. Only features that default on in the manager default on here.
-        if (key.equals("shell_interceptor") || key.equals("ai_core_plus")) {
+        if (key.equals("shell_interceptor") || key.equals("task_manager_plus")) {
             return true;
         }
         return featureEnabledMap.getOrDefault(key, false);
@@ -1358,8 +1424,16 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     @Override
     public void setPlusSetting(String key, String value) {
         enforceManagerPermission("setPlusSetting");
-        LOGGER.i("Plus Setting Update: " + key + " -> " + value);
-        plusSettingsMap.put(key, value);
+        LOGGER.i("Plus Setting Update: " + key + " -> " + (MANAGER_ONLY_PLUS_SETTINGS.contains(key) ? "(private)" : value));
+        String previous = plusSettingsMap.put(key, value);
+        if ("adb_auth_timeout".equals(key) && !java.util.Objects.equals(previous, value)) {
+            final String setting = value;
+            new Thread(() -> {
+                if (applyAdbAuthTimeout(setting)) {
+                    dispatchLog("android", "ADB authorization time limit: " + setting);
+                }
+            }, "adb-auth-timeout").start();
+        }
     }
 
     @Override
@@ -1439,6 +1513,19 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             LOGGER.e("syntheticProcess: pipe failed, stdout empty", e);
             return new ProxyRemoteProcess(null, exitCode);
         }
+    }
+
+    /**
+     * Plain `pm disable` of a system package fails for the shell user; the rewrite below to
+     * `disable-user` would make it succeed, so a boot-critical package (#686) is left failing
+     * as it would without Shizuku+. Explicit disable-user commands are untouched.
+     */
+    private boolean refusesBootCriticalDisable(String[] cmd) {
+        String pkg = cmd[cmd.length - 1];
+        ApplicationInfo info = Android17Compat.getApplicationInfo(pkg, 0, 0);
+        if (!af.shizuku.common.util.BootCriticalPackages.isBootCritical(pkg, info)) return false;
+        LOGGER.w("pm disable %s not rewritten to disable-user: boot-critical system package", pkg);
+        return true;
     }
 
     /** Single-quotes [s] for a sh -c string: 'it'\''s' → it's. */
@@ -1812,7 +1899,8 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                         android.os.SystemProperties.set(spProp, spValue);
                         return newProcessInternal(new String[]{"true"}, env, dir);
                     } catch (Exception e) {
-                        LOGGER.e("SUBridge: setprop failed", e);
+                        // SELinux refuses most properties to the shell user: expected, not an error.
+                        LOGGER.w("SUBridge: setprop %s refused: %s", spProp, e.getMessage());
                         return newProcessInternal(new String[]{"false"}, env, dir);
                     }
                 } else if (baseCmd.equals("mount") && cmd.length > 1 && String.join(" ", cmd).contains("remount")) {
@@ -2094,6 +2182,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                     }
                 } else if (isFeatureEnabled("experimental_root")) {
                     if (baseCmd.equals("pm") && cmd.length > 2 && cmd[1].equals("disable")) {
+                        if (refusesBootCriticalDisable(cmd)) return newProcessInternal(new String[]{"false"}, env, dir);
                         // Map global disable to user disable for shell compatibility
                         cmd[1] = "disable-user";
                         String[] newCmd = new String[cmd.length + 2];
@@ -2328,6 +2417,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                 LOGGER.i("Plus Optimization: pm install");
                 // For now, let it fall through to sh -c pm install which is already functional
             } else if (baseCmd.equals("pm") && cmd.length > 2 && cmd[1].equals("disable")) {
+                if (refusesBootCriticalDisable(cmd)) return newProcessInternal(new String[]{"false"}, env, dir);
                 // pm disable → pm disable-user --user 0 (shell UID 2000 can disable for a user but not globally)
                 cmd[1] = "disable-user";
                 String[] newCmd = new String[cmd.length + 2];
@@ -3238,12 +3328,33 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         return ManagerFlavours.resolveSecondary().uid >= 0 ? other : null;
     }
 
+    /** Set by [sendBinderToUserApp] on this thread when its last call failed because a binder died mid-call. */
+    private static final ThreadLocal<Boolean> sLastSendBinderDied = new ThreadLocal<>();
+
+    /**
+     * Force-stopping the manager and retrying only helps a failure the server can fix. It does not
+     * when system_server or the target died mid-call (the logs of the 2026-11-22 crash show the kill
+     * firing 2 ms after system_server was already gone), or in a profile where the manager is not
+     * installed (Secure Folder, work profile): that is not a failed delivery.
+     */
+    private static boolean worthForceStoppingManager(int userId) {
+        if (Boolean.TRUE.equals(sLastSendBinderDied.get())) {
+            LOGGER.w("not restarting %s in user %d: a binder died during the send", MANAGER_APPLICATION_ID, userId);
+            return false;
+        }
+        if (Android17Compat.getApplicationInfo(MANAGER_APPLICATION_ID, 0, userId) == null) {
+            LOGGER.d("%s is not installed in user %d, nothing to restart", MANAGER_APPLICATION_ID, userId);
+            return false;
+        }
+        return true;
+    }
+
     private static void sendBinderToManager(Binder binder) {
         String secondaryPkg = getSecondaryManagerPackage();
         java.util.List<Integer> failedUserIds = new java.util.ArrayList<>();
         for (int userId : UserManagerApis.getUserIdsNoThrow()) {
             boolean success = sendBinderToUserApp(binder, MANAGER_APPLICATION_ID, userId);
-            if (!success) {
+            if (!success && worthForceStoppingManager(userId)) {
                 failedUserIds.add(userId);
             }
             if (secondaryPkg != null) {
@@ -3255,29 +3366,38 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             // Kill Shizuku app and try again could work
             for (int userId : failedUserIds) {
                 try {
-                    LOGGER.e("kill %s in user %d and try again", MANAGER_APPLICATION_ID, userId);
+                    LOGGER.w("kill %s in user %d and try again", MANAGER_APPLICATION_ID, userId);
                     ActivityManagerApis.forceStopPackageNoThrow(MANAGER_APPLICATION_ID, userId);
                 } catch (Throwable tr) {
                     LOGGER.e(tr, "failed to kill package");
                 }
             }
-            try {
-                Thread.sleep(1000);
-            } catch (InterruptedException e) {
-                LOGGER.w(e, "Interrupted while sleeping before retry");
-                Thread.currentThread().interrupt();
-            }
-            for (int userId : failedUserIds) {
-                try {
-                    boolean success = sendBinderToUserApp(binder, MANAGER_APPLICATION_ID, userId);
-                    if (success) {
-                        LOGGER.i("retry succeeded for user %d", userId);
-                    } else {
-                        LOGGER.w("retry failed for user %d", userId);
+            // On the main looper (the boot path) a blocking sleep would hold up everything queued
+            // behind it, including the third-party pass; post the retry instead.
+            Runnable retryAll = () -> {
+                for (int userId : failedUserIds) {
+                    try {
+                        boolean success = sendBinderToUserApp(binder, MANAGER_APPLICATION_ID, userId);
+                        if (success) {
+                            LOGGER.i("retry succeeded for user %d", userId);
+                        } else {
+                            LOGGER.w("retry failed for user %d", userId);
+                        }
+                    } catch (Throwable tr) {
+                        LOGGER.w(tr, "retry failed");
                     }
-                } catch (Throwable tr) {
-                    LOGGER.w(tr, "retry failed");
                 }
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                HandlerUtil.getMainHandler().postDelayed(retryAll, 1000);
+            } else {
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    LOGGER.w(e, "Interrupted while sleeping before retry");
+                    Thread.currentThread().interrupt();
+                }
+                retryAll.run();
             }
         }
     }
@@ -3288,11 +3408,11 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             sendBinderToUserApp(binder, secondaryPkg, userId);
         }
         boolean success = sendBinderToUserApp(binder, MANAGER_APPLICATION_ID, userId);
-        if (!success) {
+        if (!success && worthForceStoppingManager(userId)) {
             // For unknown reason, sometimes this could happens
             // Kill Shizuku app and try again could work
             try {
-                LOGGER.e("kill %s in user %d and try again", MANAGER_APPLICATION_ID, userId);
+                LOGGER.w("kill %s in user %d and try again", MANAGER_APPLICATION_ID, userId);
                 ActivityManagerApis.forceStopPackageNoThrow(MANAGER_APPLICATION_ID, userId);
 
                 Runnable retryAction = () -> {
@@ -3326,11 +3446,12 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     }
 
     static boolean sendBinderToUserApp(Binder binder, String packageName, int userId) {
+        sLastSendBinderDied.set(Boolean.FALSE);
         try {
             DeviceIdleControllerApis.addPowerSaveTempWhitelistApp(packageName, 30 * 1000, userId,
                     316/* PowerExemptionManager#REASON_SHELL */, "shell");
         } catch (Throwable tr) {
-            LOGGER.e(tr, "Failed to add %d:%s to power save temp whitelist", userId, packageName);
+            LOGGER.w(tr, "Failed to add %d:%s to power save temp whitelist", userId, packageName);
         }
 
         String name = packageName + ".shizuku";
@@ -3357,7 +3478,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                 return false;
             }
             if (!provider.asBinder().pingBinder()) {
-                LOGGER.e("provider is dead %s %d", name, userId);
+                LOGGER.w("provider is dead %s %d", name, userId);
                 return false;
             }
 
@@ -3387,11 +3508,14 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                 LOGGER.i("send binder to user app %s in user %d", packageName, userId);
                 return true;
             } else {
-                LOGGER.e("failed to send binder to user app %s in user %d", packageName, userId);
+                LOGGER.w("failed to send binder to user app %s in user %d", packageName, userId);
                 return false;
             }
         } catch (Throwable tr) {
-            LOGGER.e(tr, "failed to send binder to user app %s in user %d", packageName, userId);
+            if (tr instanceof android.os.DeadObjectException) {
+                sLastSendBinderDied.set(Boolean.TRUE);
+            }
+            LOGGER.w(tr, "failed to send binder to user app %s in user %d", packageName, userId);
             return false;
         } finally {
             if (provider != null) {
@@ -3415,12 +3539,14 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     // target's ContentProvider binder looks like from the caller's side (a synchronous ping to a
     // Cached-Apps-Frozen process gets BR_FROZEN_REPLY, not a normal reply) - force-stopping lets
     // AMS restart the app fully unfrozen instead of racing the freezer a second time in place.
+    // Each step that has a retry after it logs a warning; only the final failed retry is an error
+    // (errors reach crash reports, and the steps alone fired hundreds of times a day).
     static boolean sendBinderToUserAppWithRetry(Binder binder, String packageName, int userId) {
         boolean success = sendBinderToUserApp(binder, packageName, userId);
         if (!success) {
             boolean killed = false;
             try {
-                LOGGER.e("kill %s in user %d and try again", packageName, userId);
+                LOGGER.w("kill %s in user %d and try again", packageName, userId);
                 ActivityManagerApis.forceStopPackageNoThrow(packageName, userId);
                 killed = true;
             } catch (Throwable tr) {
@@ -3448,10 +3574,10 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                                     if (retry2Success) {
                                         LOGGER.i("retry #2 succeeded for %s in user %d", packageName, userId);
                                     } else {
-                                        LOGGER.w("retry #2 failed for %s in user %d", packageName, userId);
+                                        LOGGER.e("retry #2 failed for %s in user %d", packageName, userId);
                                     }
                                 } catch (Throwable tr2) {
-                                    LOGGER.w(tr2, "retry #2 failed for %s in user %d", packageName, userId);
+                                    LOGGER.e(tr2, "retry #2 failed for %s in user %d", packageName, userId);
                                 }
                             }, 4000);
                         }
@@ -3530,6 +3656,14 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     }
 
     @Override
+    public ITaskManagerPlus getTaskManagerPlus() {
+        enforceCallingPermission("getTaskManagerPlus");
+        if (isAppScopeDisabled(Binder.getCallingUid(), null, "activity_manager")) return null;
+        if (!isFeatureEnabled("task_manager_plus")) return null;
+        return taskManagerPlus.get();
+    }
+
+    @Override
     public IStatusBarGovernorPlus getStatusBarGovernorPlus() {
         enforceCallingPermission("getStatusBarGovernorPlus");
         if (isAppScopeDisabled(Binder.getCallingUid(), null, "system_settings")) return null;
@@ -3605,8 +3739,11 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         enforceCallingPermission("elevateApp");
         if (packageName == null || packageName.isEmpty()) return;
 
-        ClientRecord caller = clientManager.findClient(Binder.getCallingUid(), Binder.getCallingPid());
-        if (caller == null || !packageName.equals(caller.packageName)) {
+        int callingUid = Binder.getCallingUid();
+        boolean isManager = (callingUid == managerAppId || callingUid == secondaryManagerAppId)
+                && isManagerAppId(callingUid);
+        ClientRecord caller = clientManager.findClient(callingUid, Binder.getCallingPid());
+        if (!isManager && (caller == null || !packageName.equals(caller.packageName))) {
             LOGGER.e("elevateApp: caller may only elevate its own package, requested: " + packageName);
             return;
         }
@@ -3700,16 +3837,44 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     @Override
     public List<String> getRecentLogs() {
         enforceCallingPermission("getRecentLogs");
+        List<String> all;
         synchronized (serverLogs) {
-            return new ArrayList<>(serverLogs);
+            all = new ArrayList<>(serverLogs);
         }
+        int uid = Binder.getCallingUid();
+        if (checkCallerManagerPermission("getRecentLogs", uid, Binder.getCallingPid())) return all;
+        // Everyone else (the `plus log` command runs as the terminal app) gets what the user chose in
+        // Developer options: nothing, its own entries (default), or every app's; commands hidden
+        // unless the user turned them on.
+        String mode = plusSettingsMap.get("plus_log_access");
+        if ("off".equals(mode)) return new ArrayList<>();
+        List<String> own = "all".equals(mode) ? null : PackageManagerApis.getPackagesForUidNoThrow(uid);
+        boolean showCommands = "true".equals(plusSettingsMap.get("plus_log_show_commands"));
+        List<String> out = new ArrayList<>();
+        for (String entry : all) {
+            // dispatchLog's format: "[HH:mm:ss] package: action"
+            int start = entry.indexOf("] ");
+            int end = start < 0 ? -1 : entry.indexOf(": ", start + 2);
+            if (end < 0) continue;
+            if (own != null && !own.contains(entry.substring(start + 2, end))) continue;
+            out.add(showCommands || !entry.startsWith("su ", end + 2) ? entry : entry.substring(0, end + 2) + "su (command hidden)");
+        }
+        return out;
     }
 
     @Override
     public String getPlusSetting(String key) {
         enforceCallingPermission("getPlusSetting");
+        // The user's private choices about other apps stay with the manager.
+        if (key != null && MANAGER_ONLY_PLUS_SETTINGS.contains(key)
+                && !checkCallerManagerPermission("getPlusSetting", Binder.getCallingUid(), Binder.getCallingPid())) {
+            return null;
+        }
         return plusSettingsMap.get(key);
     }
+
+    private static final java.util.Set<String> MANAGER_ONLY_PLUS_SETTINGS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "shadow_hidden_packages", "per_app_disabled_scopes", "custom_su_path"));
 
     @Override
     public boolean isPlusFeatureEnabled(String key) {

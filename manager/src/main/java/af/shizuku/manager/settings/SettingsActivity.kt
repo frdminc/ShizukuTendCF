@@ -138,6 +138,8 @@ class SettingsActivity :
             ?.registerOnSharedPreferenceChangeListener(prefsListener)
 
         supportFragmentManager.addOnBackStackChangedListener {
+            af.shizuku.manager.widget.FloatingNavBar
+                .reveal(this)
             val currentFragment = supportFragmentManager.findFragmentById(R.id.fragment_container) as? BaseSettingsFragment
             val title = currentFragment?.getTitle()?.toString()
             if (title != null) {
@@ -156,7 +158,7 @@ class SettingsActivity :
             af.shizuku.core.ui.compose.AppTheme(
                 isExpressiveMotion =
                     af.shizuku.manager.ShizukuSettings
-                        .isExpressiveAnimationsEnabled(),
+                        .isExpressiveMotionScheme(),
                 isBlackNightTheme =
                     af.shizuku.manager.app.ThemeHelper
                         .isBlackNightTheme(this),
@@ -376,6 +378,23 @@ class SettingsActivity :
             return true
         }
         return super.onSupportNavigateUp()
+    }
+
+    override fun finish() {
+        super.finish()
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(
+                android.app.Activity.OVERRIDE_TRANSITION_CLOSE,
+                R.anim.activity_app_close_enter,
+                R.anim.activity_app_close_exit,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(
+                R.anim.activity_app_close_enter,
+                R.anim.activity_app_close_exit,
+            )
+        }
     }
 }
 

@@ -34,70 +34,92 @@ class ShellTutorialActivity : AppBarActivity() {
             if (tree == null) return@registerForActivityResult
 
             // Persist the permission across reboots so the URI stays usable in AppBackupActivity
-            // and EnvironmentUtils.resolveExportedPath(). Without this call the grant is session-
-            // scoped only and lost when the process is killed (SHIZUKUPLUS-492).
-            contentResolver.takePersistableUriPermission(
-                tree,
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
+            // and EnvironmentUtils.resolveExportedPath(). Wrap in runCatching because some providers
+            // (or locations like Downloads on certain Android versions) do not support persistable
+            // grants and throw SecurityException, which previously aborted the entire export.
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    tree,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }.onFailure { e ->
+                Timber.tag(TAG).w(e, "takePersistableUriPermission not supported for $tree")
+            }
 
             val cr = contentResolver
             val doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val child =
                 DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
 
-            cr
-                .query(
-                    child,
-                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                    null,
-                    null,
-                    null,
-                )?.use {
-                    while (it.moveToNext()) {
-                        val id = it.getString(0)
-                        val name = it.getString(1)
-                        if (name == SH_NAME || name == DEX_NAME || name == PLUS_NAME || name == SU_NAME) {
-                            DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, id))
+            runCatching {
+                cr
+                    .query(
+                        child,
+                        arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                        null,
+                        null,
+                        null,
+                    )?.use {
+                        while (it.moveToNext()) {
+                            val id = it.getString(0)
+                            val name = it.getString(1)
+                            if (name == SH_NAME || name == DEX_NAME || name == PLUS_NAME || name == SU_NAME) {
+                                runCatching {
+                                    DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                                }
+                            }
                         }
                     }
-                }
-
-            fun writeToDocument(name: String): Boolean {
-                val documentUri =
-                    try {
-                        DocumentsContract.createDocument(contentResolver, doc, "application/octet-stream", name)
-                    } catch (e: Exception) {
-                        // The parent tree URI can be stale/revoked (removed SD card, cleared permission);
-                        // createDocument then throws FileNotFoundException (SHIZUKUPLUS-84). Don't crash.
-                        Timber.tag(TAG).e(e, "Failed to create document for $name (tree unavailable?)")
-                        return false
-                    }
-                if (documentUri == null) {
-                    Timber.tag(TAG).e("Failed to create document for $name")
-                    return false
-                }
-
-                return try {
-                    cr.openOutputStream(documentUri)?.use { outputStream ->
-                        assets.open(name).use { inputStream ->
-                            inputStream.copyTo(outputStream)
-                        }
-                    }
-                    true
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Failed to write $name to document")
-                    try {
-                        DocumentsContract.deleteDocument(contentResolver, documentUri)
-                    } catch (deleteEx: Exception) {
-                        Timber.tag(TAG).e(deleteEx, "Failed to delete incomplete document for $name")
-                    }
-                    false
-                }
             }
 
-            val results = listOf(SH_NAME, DEX_NAME, PLUS_NAME, SU_NAME).map { writeToDocument(it) }
+            fun writeToDocument(name: String): Boolean {
+                // 1. Create document in target directory via native DocumentsContract
+                val documentUri =
+                    runCatching {
+                        DocumentsContract.createDocument(cr, doc, "application/octet-stream", name)
+                    }.getOrNull()
+
+                if (documentUri != null) {
+                    val written =
+                        runCatching {
+                            cr.openOutputStream(documentUri, "wt")?.use { outputStream ->
+                                assets.open(name).use { inputStream ->
+                                    inputStream.copyTo(outputStream)
+                                }
+                            } ?: -1L
+                        }.getOrDefault(-1L)
+
+                    if (written >= 0) {
+                        return true
+                    } else {
+                        runCatching { DocumentsContract.deleteDocument(cr, documentUri) }
+                    }
+                }
+
+                // 2. Fallback: if SAF failed but direct filesystem path is available and writable
+                return runCatching {
+                    val fallbackPath =
+                        af.shizuku.manager.utils.EnvironmentUtils
+                            .resolveExportedPath(name)
+                    if (fallbackPath != null) {
+                        val f = java.io.File(fallbackPath)
+                        f.parentFile?.mkdirs()
+                        assets.open(name).use { input ->
+                            java.io.FileOutputStream(f).use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                        f.exists() && f.length() > 0
+                    } else {
+                        false
+                    }
+                }.getOrDefault(false)
+            }
+
+            // A stale su from an earlier export was deleted above; it only comes back when chosen.
+            val names = listOfNotNull(SH_NAME, DEX_NAME, PLUS_NAME, SU_NAME.takeIf { ShizukuSettings.isTerminalExportSuEnabled() })
+            val results = names.map { writeToDocument(it) }
             val successCount = results.count { it }
             val totalCount = results.size
 
@@ -150,7 +172,10 @@ class ShellTutorialActivity : AppBarActivity() {
             )
         }
 
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        supportActionBar?.setDisplayHomeAsUpEnabled(
+            !af.shizuku.manager.widget.FloatingNavBar
+                .isTopLevel(this),
+        )
 
         binding.apply {
             if (DeviceCompatibility.isMiui()) {
@@ -167,9 +192,20 @@ class ShellTutorialActivity : AppBarActivity() {
                     .toHtml(HtmlCompat.FROM_HTML_OPTION_TRIM_WHITESPACE)
 
             text1.text = getString(R.string.terminal_tutorial_1)
-            summary1.text =
-                getString(R.string.terminal_tutorial_export_summary, shName, dexName, plusName, suName)
-                    .toHtml(HtmlCompat.FROM_HTML_OPTION_TRIM_WHITESPACE)
+            val showExportSummary = {
+                summary1.text =
+                    if (ShizukuSettings.isTerminalExportSuEnabled()) {
+                        getString(R.string.terminal_tutorial_export_summary, shName, dexName, plusName, suName)
+                    } else {
+                        getString(R.string.terminal_tutorial_export_summary_no_su, shName, dexName, plusName)
+                    }.toHtml(HtmlCompat.FROM_HTML_OPTION_TRIM_WHITESPACE)
+            }
+            showExportSummary()
+            exportSu.isChecked = ShizukuSettings.isTerminalExportSuEnabled()
+            exportSu.setOnCheckedChangeListener { _, checked ->
+                ShizukuSettings.setTerminalExportSuEnabled(checked)
+                showExportSummary()
+            }
 
             text2.text = getString(R.string.terminal_tutorial_2, shName).toHtml()
             summary2.text =

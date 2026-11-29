@@ -3,9 +3,9 @@ package af.shizuku.manager.knowledgebase
 import af.shizuku.manager.R
 import af.shizuku.manager.utils.CustomTabsHelper
 import af.shizuku.manager.utils.HapticUtils
+import af.shizuku.manager.utils.useTextAppearance
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -16,6 +16,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.FragmentManager
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -25,10 +27,14 @@ import io.noties.markwon.Markwon
 
 class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
     private var topicId: String = KnowledgebaseRegistry.TOPIC_ROOT_COMPAT
+    private var wikiUrl: String? = null
+    private var lead: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         topicId = arguments?.getString(ARG_TOPIC_ID) ?: KnowledgebaseRegistry.TOPIC_ROOT_COMPAT
+        wikiUrl = arguments?.getString(ARG_WIKI_URL)
+        lead = arguments?.getString(ARG_LEAD)
     }
 
     override fun onCreateView(
@@ -49,6 +55,12 @@ class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(20), 0, dp(20), dp(20))
             }
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            view.setPadding(dp(20), 0, dp(20), dp(20) + navBars.bottom)
+            insets
+        }
 
         // M3 drag handle: accessible (tap to expand/collapse, announced by TalkBack), unlike a
         // drawn bar.
@@ -99,8 +111,7 @@ class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
         val titleView =
             TextView(context).apply {
                 text = topic.title
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-                setTypeface(null, Typeface.BOLD)
+                useTextAppearance(com.google.android.material.R.attr.textAppearanceTitleLarge)
                 setTextColor(resolveThemeColor(context, com.google.android.material.R.attr.colorOnSurface, 0xFF000000.toInt()))
             }
         headerTextLayout.addView(titleView)
@@ -108,7 +119,7 @@ class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
         val subtitleView =
             TextView(context).apply {
                 text = topic.subtitle
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                useTextAppearance(com.google.android.material.R.attr.textAppearanceBodyMedium)
                 setTextColor(resolveThemeColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666.toInt()))
                 layoutParams =
                     LinearLayout
@@ -155,7 +166,7 @@ class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
         val contentTextView =
             TextView(context).apply {
                 setPadding(dp(16), dp(16), dp(16), dp(16))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                useTextAppearance(com.google.android.material.R.attr.textAppearanceBodyMedium)
                 setTextColor(resolveThemeColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF333333.toInt()))
                 setLineSpacing(dp(3).toFloat(), 1.2f)
             }
@@ -168,9 +179,9 @@ class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
                     .open(topic.assetFileName)
                     .bufferedReader()
                     .use { it.readText() }
-            markwon.setMarkdown(contentTextView, markdown)
+            markwon.setMarkdown(contentTextView, lead?.let { "$it\n\n---\n\n" }.orEmpty() + markdown)
         } catch (e: Exception) {
-            contentTextView.text = topic.subtitle
+            contentTextView.text = lead ?: topic.subtitle
         }
 
         scrollView.addView(contentTextView)
@@ -203,7 +214,7 @@ class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
                         }
                 setOnClickListener {
                     HapticUtils.tap(it)
-                    CustomTabsHelper.launchUrlOrCopy(context, topic.webFallbackUrl)
+                    CustomTabsHelper.launchUrlOrCopy(context, wikiUrl ?: topic.webFallbackUrl)
                 }
             }
         buttonRow.addView(webButton)
@@ -259,10 +270,14 @@ class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
     companion object {
         const val TAG = "KnowledgebaseBottomSheet"
         private const val ARG_TOPIC_ID = "arg_topic_id"
+        private const val ARG_WIKI_URL = "arg_wiki_url"
+        private const val ARG_LEAD = "arg_lead"
 
         fun show(
             fragmentManager: FragmentManager,
             topicId: String,
+            wikiUrl: String? = null,
+            lead: String? = null,
         ) {
             if (fragmentManager.isStateSaved || fragmentManager.isDestroyed) return
             val existing = fragmentManager.findFragmentByTag(TAG)
@@ -272,6 +287,8 @@ class KnowledgebaseBottomSheet : BottomSheetDialogFragment() {
                     arguments =
                         Bundle().apply {
                             putString(ARG_TOPIC_ID, topicId)
+                            putString(ARG_WIKI_URL, wikiUrl)
+                            putString(ARG_LEAD, lead)
                         }
                 }
             sheet.show(fragmentManager, TAG)

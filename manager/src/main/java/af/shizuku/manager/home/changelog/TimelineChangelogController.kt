@@ -112,10 +112,12 @@ class TimelineChangelogController(
                     setText(kind.label)
                     isCheckable = true
                     isChecked = kind in selectedKinds
-                    chipIcon =
-                        androidx.core.content.ContextCompat
-                            .getDrawable(ctx, kind.icon)
-                    isChipIconVisible = true
+                    if (kind.icon != 0) {
+                        chipIcon =
+                            androidx.core.content.ContextCompat
+                                .getDrawable(ctx, kind.icon)
+                        isChipIconVisible = true
+                    }
                     setOnClickListener {
                         HapticUtils.segmentTick(this)
                         if (!selectedKinds.remove(kind)) selectedKinds.add(kind)
@@ -135,7 +137,13 @@ class TimelineChangelogController(
                     menu.add(0, i, i, s.label).isChecked = s == sort
                 }
                 menu.setGroupCheckable(0, true, true)
+                menu.add(1, EXPAND_ALL_ID, 100, if (adapter.allExpanded) R.string.changelog_collapse_all else R.string.changelog_expand_all)
                 setOnMenuItemClickListener {
+                    if (it.itemId == EXPAND_ALL_ID) {
+                        HapticUtils.segmentTick(sortChip)
+                        adapter.setAllExpanded(!adapter.allExpanded)
+                        return@setOnMenuItemClickListener true
+                    }
                     sort = ChangelogSort.values()[it.itemId]
                     HapticUtils.segmentTick(sortChip)
                     updateSortLabel()
@@ -149,9 +157,17 @@ class TimelineChangelogController(
 
     private fun render() {
         val latestTag = releases.firstOrNull()?.tag
+        // With updates in between, mark where the user's previous version sits so the new
+        // releases above it read as "what you missed".
+        val leftOffTag =
+            releases
+                .dropWhile { it.isNew }
+                .takeIf { releases.any { r -> r.isNew } }
+                ?.firstOrNull()
+                ?.tag
         val filtered =
             sort
-                .apply(releases.map { it.copy(isLatest = it.tag == latestTag) })
+                .apply(releases.map { it.copy(isLatest = it.tag == latestTag, isLeftOff = it.tag == leftOffTag) })
                 .mapNotNull { r ->
                     if (r.sections.isEmpty() && !r.isInstalled) {
                         // Nothing user-facing left (e.g. a README-only pre-release).
@@ -208,8 +224,24 @@ class TimelineChangelogController(
                 isUpToDate -> ctx.getString(R.string.changelog_summary_up_to_date)
                 else -> ctx.getString(R.string.update_available_title)
             }
-        val from = if (!latest.isInstalled && !installedAhead) "v$installedTag" else null
-        return TimelineRow.Summary(from, latest.tag, headline, tally)
+        // After an update the installed version is the latest, so "from" is the version they were on.
+        val leftOff = releases.firstOrNull { it.isLeftOff }
+        val from =
+            when {
+                newOnes.isNotEmpty() && leftOff != null -> "v${leftOff.tag}"
+                !latest.isInstalled && !installedAhead -> "v$installedTag"
+                else -> null
+            }
+        // Lead with what people can actually try: the newest feature headlines, capped so a huge
+        // release still opens on a short list.
+        val featureTitles =
+            pool
+                .flatMap { r -> r.sections.filter { it.kind == ChangeKind.FEATURE }.flatMap { it.items } }
+                .map { ChangeSplitter.plainHeadline(it) }
+                .filter { it.isNotBlank() }
+                .distinct()
+        val highlights = featureTitles.take(HIGHLIGHT_COUNT)
+        return TimelineRow.Summary(from, latest.tag, headline, tally, highlights, featureTitles.size - highlights.size)
     }
 
     private fun loadOlder() {
@@ -253,6 +285,8 @@ class TimelineChangelogController(
                 ?.get(1)
                 ?.toIntOrNull() ?: 0
 
+        private const val HIGHLIGHT_COUNT = 5
+        private const val EXPAND_ALL_ID = 1000
         private const val PAGE_SIZE = 15
         private const val MIN_FOR_MORE = 10
     }

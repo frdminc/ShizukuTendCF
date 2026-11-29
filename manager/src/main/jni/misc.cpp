@@ -107,8 +107,6 @@ uintptr_t memsearch(const uintptr_t start, const uintptr_t end, const void *valu
 int switch_mnt_ns(int pid) {
     char mnt[32];
     snprintf(mnt, sizeof(mnt), "/proc/%d/ns/mnt", pid);
-    if (access(mnt, R_OK) == -1) return -1;
-
     int fd = open(mnt, O_RDONLY);
     if (fd < 0) return -1;
 
@@ -125,7 +123,7 @@ void foreach_proc(foreach_proc_function *func) {
         return;
 
     while ((entry = readdir(dir))) {
-        if (entry->d_type != DT_DIR) continue;
+        if (entry->d_type != DT_DIR && entry->d_type != DT_UNKNOWN) continue;
         if (!is_num(entry->d_name)) continue;
         pid_t pid = atoi(entry->d_name);
         func(pid);

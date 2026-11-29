@@ -11,9 +11,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
 import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DeveloperOptionsFragment : BaseSettingsFragment() {
     override fun getTitle(): CharSequence? = getString(R.string.settings_developer_options)
@@ -23,6 +27,17 @@ class DeveloperOptionsFragment : BaseSettingsFragment() {
         rootKey: String?,
     ) {
         setPreferencesFromResource(R.xml.settings_developer_options, rootKey)
+
+        setUpPlusLogAccess()
+
+        // Hides the Backup & Restore category in Advanced (#461), which re-reads it on resume.
+        findPreference<TwoStatePreference>("hide_backup_settings")?.apply {
+            isChecked = ShizukuSettings.isHideBackupSettingsEnabled()
+            setOnPreferenceChangeListener { _, newValue ->
+                if (newValue is Boolean) ShizukuSettings.setHideBackupSettingsEnabled(newValue)
+                true
+            }
+        }
 
         // Notification system master switch
         findPreference<TwoStatePreference>(KEY_NOTIFICATION_SYSTEM_ENABLED)?.apply {
@@ -50,6 +65,18 @@ class DeveloperOptionsFragment : BaseSettingsFragment() {
             }
         }
 
+        findPreference<TwoStatePreference>(KEY_SETTING_DISABLING_OPTIONAL)?.apply {
+            isChecked = ShizukuSettings.isSettingDisablingOptional()
+            setOnPreferenceChangeListener { _, v ->
+                val enabled = v as? Boolean ?: return@setOnPreferenceChangeListener false
+                ShizukuSettings.setSettingDisablingOptional(enabled)
+                if (enabled) {
+                    preferenceScreen?.let { bypassSettingDisabling(it) }
+                }
+                true
+            }
+        }
+
         findPreference<Preference>("reset_recommendations")?.setOnPreferenceClickListener {
             af.shizuku.manager.utils.AdaptiveRecommendationManager
                 .resetAll()
@@ -64,36 +91,12 @@ class DeveloperOptionsFragment : BaseSettingsFragment() {
             true
         }
 
-        // Vector / AVF Manager
-        findPreference<TwoStatePreference>(KEY_VECTOR_ENABLED)?.apply {
-            isChecked = ShizukuSettings.isVectorEnabled()
-            setOnPreferenceChangeListener { _, v ->
-                val enabled = v as? Boolean ?: return@setOnPreferenceChangeListener false
-                ShizukuSettings.setVectorEnabled(enabled)
-                ShizukuSettings.syncAllPlusFeaturesToServer()
-                true
-            }
-        }
-
-        // Experimental Root Compatibility
-        findPreference<TwoStatePreference>(KEY_EXPERIMENTAL_ROOT_COMPAT)?.apply {
-            isChecked = ShizukuSettings.isExperimentalRootCompatEnabled()
-            setOnPreferenceChangeListener { _, v ->
-                val enabled = v as? Boolean ?: return@setOnPreferenceChangeListener false
-                ShizukuSettings.setExperimentalRootCompatEnabled(enabled)
-                ShizukuSettings.syncAllPlusFeaturesToServer()
-                true
-            }
-        }
-
-        // Unrestricted third-party access: confirm before turning on, sync after the switch persists.
+        // Unrestricted third-party access: confirm before turning on. Both are Plus rows, which
+        // sync themselves once the new value is saved.
         listOf(KEY_UNRESTRICTED_APP_DATA, KEY_UNRESTRICTED_PERSONAL_DATA).forEach { key ->
             findPreference<TwoStatePreference>(key)?.setOnPreferenceChangeListener { pref, v ->
                 val enabled = v as? Boolean ?: return@setOnPreferenceChangeListener false
-                if (!enabled) {
-                    view?.post { ShizukuSettings.syncAllPlusFeaturesToServer() }
-                    return@setOnPreferenceChangeListener true
-                }
+                if (!enabled) return@setOnPreferenceChangeListener true
                 val ctx = context ?: return@setOnPreferenceChangeListener false
                 showDialog(
                     MaterialAlertDialogBuilder(ctx)
@@ -101,49 +104,9 @@ class DeveloperOptionsFragment : BaseSettingsFragment() {
                         .setMessage(R.string.settings_unrestricted_confirm_message)
                         .setPositiveButton(R.string.settings_unrestricted_confirm_positive) { _, _ ->
                             (pref as? TwoStatePreference)?.isChecked = true
-                            ShizukuSettings.syncAllPlusFeaturesToServer()
                         }.setNegativeButton(android.R.string.cancel, null),
                 )
                 false
-            }
-        }
-
-        // Device Identity Spoofing
-        findPreference<TwoStatePreference>(KEY_SPOOF_DEVICE_ENABLED)?.apply {
-            isChecked = ShizukuSettings.isSpoofDeviceEnabled()
-            setOnPreferenceChangeListener { _, v ->
-                val enabled = v as? Boolean ?: return@setOnPreferenceChangeListener false
-                ShizukuSettings.setSpoofDeviceEnabled(enabled)
-                ShizukuSettings.syncAllPlusFeaturesToServer()
-                true
-            }
-        }
-
-        // Spoof Target
-        findPreference<rikka.preference.SimpleMenuPreference>(KEY_SPOOF_TARGET)?.setOnPreferenceChangeListener { _, v ->
-            val target = v as? String ?: return@setOnPreferenceChangeListener false
-            ShizukuSettings.setSpoofTarget(if (target == "auto") "auto" else target)
-            ShizukuSettings.syncAllPlusFeaturesToServer()
-            true
-        }
-
-        val expKeys =
-            listOf(
-                "window_manager_plus_enabled",
-                "overlay_manager_plus_enabled",
-                "ai_core_plus_enabled",
-                "ai_core_master_enabled",
-                "npu_acceleration_enabled",
-                "native_window_crawler_enabled",
-                "ai_core_experimental_enabled",
-                "display_tuner_plus_enabled",
-            )
-        expKeys.forEach { key ->
-            findPreference<TwoStatePreference>(key)?.setOnPreferenceChangeListener { _, _ ->
-                // The listener runs before the switch persists its value; sync once it has, or the
-                // server gets the old state.
-                view?.post { ShizukuSettings.syncAllPlusFeaturesToServer() }
-                true
             }
         }
 
@@ -165,9 +128,11 @@ class DeveloperOptionsFragment : BaseSettingsFragment() {
                             pickCrashes(ctx) { crashes -> sendToGitHub(ctx, crashes, hasLastCrash) }
                         }.setNeutralButton(R.string.manual_report_copied_dialog_share) { _, _ ->
                             pickCrashes(ctx) { crashes ->
-                                CrashReporter.shareAsFile(ctx, crashes)
-                                if (hasLastCrash) {
-                                    CrashHandler.clearLastCrash(ctx)
+                                viewLifecycleOwner.lifecycleScope.launch {
+                                    CrashReporter.shareAsFile(ctx, crashes)
+                                    if (hasLastCrash) {
+                                        CrashHandler.clearLastCrash(ctx)
+                                    }
                                 }
                             }
                         }.setNegativeButton(android.R.string.cancel, null),
@@ -181,8 +146,9 @@ class DeveloperOptionsFragment : BaseSettingsFragment() {
         ctx: Context,
         crashes: List<LoggedCrash>?,
         hasLastCrash: Boolean,
-    ) {
-        val report = CrashReporter.generateReport(ctx, crashes)
+    ) = viewLifecycleOwner.lifecycleScope.launch {
+        // Reading logcat and scrubbing the whole report is slow: not on the main thread.
+        val report = withContext(Dispatchers.IO) { CrashReporter.generateReport(ctx, crashes) }
         val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(
             af.shizuku.manager.utils.sensitivePlainText(
@@ -193,7 +159,7 @@ class DeveloperOptionsFragment : BaseSettingsFragment() {
 
         Toast.makeText(ctx, R.string.manual_report_toast_copied, Toast.LENGTH_LONG).show()
 
-        val url = CrashReporter.getGitHubReportUrl(ctx, crashes)
+        val url = CrashReporter.getGitHubReportUrl(report)
         CustomTabsHelper.launchUrlOrCopy(ctx, url)
 
         if (hasLastCrash) {
@@ -225,5 +191,45 @@ class DeveloperOptionsFragment : BaseSettingsFragment() {
                     onPicked(history.filterIndexed { i, _ -> checked[i] })
                 }.setNegativeButton(android.R.string.cancel, null),
         )
+    }
+
+    /** Widening what `plus log` shows asks first; narrowing never does. The service enforces both. */
+    private fun setUpPlusLogAccess() {
+        val showCommands = findPreference<TwoStatePreference>(KEY_PLUS_LOG_SHOW_COMMANDS)
+        val access = findPreference<ConnectedButtonGroupPreference>(KEY_PLUS_LOG_ACCESS) ?: return
+        showCommands?.isEnabled = access.value != "off"
+        access.setOnPreferenceChangeListener { _, newValue ->
+            fun apply(mode: String) {
+                access.value = mode
+                showCommands?.isEnabled = mode != "off"
+                ShizukuSettings.syncAllPlusFeaturesToServer()
+            }
+            if (newValue == "all") {
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.plus_log_all_warning_title)
+                    .setMessage(R.string.plus_log_all_warning_message)
+                    .setPositiveButton(R.string.action_continue) { _, _ -> apply("all") }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+                return@setOnPreferenceChangeListener false
+            }
+            apply(newValue as String)
+            false
+        }
+        showCommands?.setOnPreferenceChangeListener { pref, newValue ->
+            if (newValue != true) {
+                ShizukuSettings.syncAllPlusFeaturesToServer()
+                return@setOnPreferenceChangeListener true
+            }
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.settings_plus_log_show_commands_title)
+                .setMessage(R.string.plus_log_commands_warning_message)
+                .setPositiveButton(R.string.action_continue) { _, _ ->
+                    (pref as TwoStatePreference).isChecked = true
+                    ShizukuSettings.syncAllPlusFeaturesToServer()
+                }.setNegativeButton(android.R.string.cancel, null)
+                .show()
+            false
+        }
     }
 }

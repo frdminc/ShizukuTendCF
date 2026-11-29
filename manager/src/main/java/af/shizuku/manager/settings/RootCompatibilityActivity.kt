@@ -9,6 +9,7 @@ import af.shizuku.manager.database.RootSupportLevel
 import af.shizuku.manager.databinding.ActivityRootCompatibilityBinding
 import af.shizuku.manager.databinding.AppListItemBinding
 import af.shizuku.manager.databinding.ListSectionHeaderBinding
+import af.shizuku.manager.ktx.overrideAppCloseTransition
 import af.shizuku.manager.shell.ShellTutorialActivity
 import af.shizuku.manager.starter.StarterActivity
 import android.content.BroadcastReceiver
@@ -74,6 +75,8 @@ class RootCompatibilityActivity : AppBarActivity() {
         super.onCreate(savedInstanceState)
 
         binding = ActivityRootCompatibilityBinding.inflate(layoutInflater, rootView, true)
+        af.shizuku.manager.utils.CardBorder
+            .applyAll(binding.root)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         // Cache privilege mode once — avoids repeated Shizuku IPC in onBindViewHolder.
@@ -357,7 +360,6 @@ class RootCompatibilityActivity : AppBarActivity() {
         }
 
         val pm = packageManager
-        val installed = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
         val knownPkgs =
             AppContextManager
                 .getRootLegacyPackages()
@@ -365,15 +367,29 @@ class RootCompatibilityActivity : AppBarActivity() {
                 .flatten()
                 .toSet()
 
+        // Every app's permissions in one getInstalledPackages(GET_PERMISSIONS) call overflows the
+        // binder buffer on devices with many apps (SHIZUKUPLUS-B3): list names, then ask per app.
+        val installed =
+            try {
+                pm.getInstalledPackages(0)
+            } catch (e: Exception) {
+                Timber.w(e, "Could not list installed packages")
+                emptyList()
+            }
         val detected =
             installed
+                .asSequence()
+                .map { it.packageName }
+                .filter { it != packageName && !knownPkgs.contains(it) }
                 .filter { pkg ->
-                    pkg.packageName != packageName &&
-                        !knownPkgs.contains(pkg.packageName) &&
-                        pkg.requestedPermissions?.any {
+                    try {
+                        pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions?.any {
                             it.contains("ROOT", true) || it.contains("SUPERUSER", true)
                         } == true
-                }.map { it.packageName }
+                    } catch (_: Exception) {
+                        false
+                    }
+                }.toList()
 
         if (detected.isNotEmpty()) {
             items.add(ListItem.Header(getString(R.string.su_bridge_other_detected_apps)))
@@ -387,7 +403,14 @@ class RootCompatibilityActivity : AppBarActivity() {
         // getInstalledPackages(GET_PERMISSIONS) enumerates every app's permission set; on devices
         // with many apps that's a multi-hundred-ms main-thread stall (ANR risk). Build off-thread.
         lifecycleScope.launch {
-            val items = withContext(Dispatchers.IO) { buildItems() }
+            val items =
+                try {
+                    withContext(Dispatchers.IO) { buildItems() }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Timber.w(e, "Root compatibility list failed")
+                    return@launch
+                }
             if (isFinishing || isDestroyed) return@launch
             adapter.updateItems(items)
         }
@@ -420,6 +443,11 @@ class RootCompatibilityActivity : AppBarActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.menu_root_compatibility, menu)
         return true
+    }
+
+    override fun finish() {
+        super.finish()
+        overrideAppCloseTransition()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

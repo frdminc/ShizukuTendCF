@@ -96,6 +96,7 @@ class PermissionDefinerConsentTest {
                 packageName = MANAGER_PACKAGE
                 applicationInfo = ApplicationInfo().apply {
                     uid = MANAGER_UID
+                    sourceDir = PLUS_APK
                     flags = ApplicationInfo.FLAG_INSTALLED
                 }
                 signatures = signedBy(OURS)
@@ -111,6 +112,8 @@ class PermissionDefinerConsentTest {
                 }
             }
         every { Android17Compat.checkPermission(any<String>(), any<Int>()) } returns PackageManager.PERMISSION_DENIED
+
+        assertTrue(ManagerFlavours.chooseAtStartUp(PLUS_APK))
 
         configManager = mockk(relaxed = true)
         every { configManager.find(any()) } returns null
@@ -290,15 +293,15 @@ class PermissionDefinerConsentTest {
         installOtherFlavour(THEIRS)
         mockkStatic(SystemClock::class)
         every { SystemClock.uptimeMillis() } returns 60_000L
-        val failures = listOf<() -> ApplicationInfo?>({ null }, { throw IllegalStateException("package manager not answering") })
+        val failures = listOf<() -> PackageInfo?>({ null }, { throw IllegalStateException("package manager not answering") })
         for (failure in failures) {
-            every { Android17Compat.getApplicationInfo(MANAGER_PACKAGE, any(), any()) } answers { failure() }
+            every { Android17Compat.getPackageInfo(MANAGER_PACKAGE, any(), any()) } answers { failure() }
             val service = newService(SHELL_UID)
             assertFalse(service.checkCallerManagerPermission("exit", OTHER_FLAVOUR_UID, OTHER_FLAVOUR_PID))
             assertEquals(MANAGER_PACKAGE, ServerConstants.MANAGER_APPLICATION_ID, "the flavour chosen at start-up stays")
             attach(service, OTHER_FLAVOUR_PACKAGE, OTHER_FLAVOUR_UID, OTHER_FLAVOUR_PID)
             attach(service, MANAGER_PACKAGE, MANAGER_UID, MANAGER_PID)
-            assertTrue(service.checkCallerManagerPermission("exit", MANAGER_UID, MANAGER_PID), "the manager's uid stays")
+            assertFalse(service.checkCallerManagerPermission("exit", MANAGER_UID, MANAGER_PID), "the manager identity must be verifiable")
         }
         verify(exactly = 0) { Android17Compat.grantRuntimePermission(OTHER_FLAVOUR_PACKAGE, any(), any()) }
     }
@@ -314,6 +317,7 @@ class PermissionDefinerConsentTest {
                 packageName = OTHER_FLAVOUR_PACKAGE
                 applicationInfo = ApplicationInfo().apply {
                     uid = OTHER_FLAVOUR_UID
+                    sourceDir = DROPIN_APK
                     flags = ApplicationInfo.FLAG_INSTALLED
                 }
                 signatures = signedBy(OURS)
@@ -363,7 +367,7 @@ class PermissionDefinerConsentTest {
     }
 
     @Test
-    fun `a refresh that cannot read the other flavour's signers keeps it as the manager`() {
+    fun `the other flavour needs verifiable signers on each manager check`() {
         installOtherFlavour(OURS)
         mockkStatic(SystemClock::class)
         every { SystemClock.uptimeMillis() } returns 60_000L
@@ -371,6 +375,8 @@ class PermissionDefinerConsentTest {
         every { Android17Compat.getPackageInfo(OTHER_FLAVOUR_PACKAGE, any(), 0) } throws IllegalStateException("package manager not answering")
         // A failed manager check from another uid runs the refresh.
         assertFalse(service.checkCallerManagerPermission("exit", APP_UID, APP_PID))
+        assertFalse(service.checkCallerManagerPermission("exit", OTHER_FLAVOUR_UID, OTHER_FLAVOUR_PID))
+        installOtherFlavour(OURS)
         assertTrue(service.checkCallerManagerPermission("exit", OTHER_FLAVOUR_UID, OTHER_FLAVOUR_PID))
     }
 
@@ -613,6 +619,7 @@ class PermissionDefinerConsentTest {
     private companion object {
         val permissions = arrayOf(ServerConstants.PERMISSION, ServerConstants.PERMISSION_LEGACY, ServerConstants.PERMISSION_ORIGINAL)
         val heldPermissionNames = permissions
+        const val PLUS_APK = "/data/app/plus/base.apk"
         const val MANAGER_PACKAGE = "af.shizuku.plus.api"
         const val OTHER_PACKAGE = "com.example.definer"
         const val ROOT_UID = 0

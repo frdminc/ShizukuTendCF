@@ -27,6 +27,8 @@ object SettingsBackupManager {
             af.shizuku.manager.adb.PreferenceAdbServerPinStore.GENERATION_KEY,
             "adb_server_pin_pending_port",
             "adb_server_pin_pending_boot",
+            // Whether to ask about the in-development Plus APIs belongs to this install's update.
+            "in_dev_features_review",
             // Remote DB cache
             ShizukuSettings.Keys.KEY_LAST_DB_UPDATE,
             ShizukuSettings.Keys.KEY_REMOTE_DB_JSON,
@@ -103,9 +105,10 @@ object SettingsBackupManager {
 
     /**
      * Settings that widen privilege, disguise the app or expose a network port, mapped to their
-     * titles. An import (cloud restore, peer sync, a backup file) never switches one of these on by
-     * itself: turning one off is applied, turning one on is held back in [heldBack] for the user
-     * to confirm (see [applyHeldBack]).
+     * titles. An import (cloud restore, a backup file) never switches one of these on by itself:
+     * turning one off is applied, turning one on is held back in [heldBack] for the user to
+     * confirm (see [applyHeldBack]). Sync with this app's other flavor is the exception: it is
+     * signature-checked and the same user's settings, so it passes `trustPrivileged = true`.
      */
     val PRIVILEGED_KEYS: Map<String, Int> =
         mapOf(
@@ -138,6 +141,9 @@ object SettingsBackupManager {
             ShizukuSettings.Keys.KEY_ROOT_POWER_GHOSTING_ENABLED to R.string.settings_root_power_ghosting,
             // Lets a background job switch an accessibility service on.
             ShizukuSettings.Keys.KEY_DOCTOR_HEAL_PAIRING_HELPER to R.string.doctor_heal_pairing_helper_title,
+            // Show other apps' activity, or their commands, to the `plus log` command.
+            ShizukuSettings.Keys.KEY_PLUS_LOG_ACCESS to R.string.settings_plus_log_access_title,
+            ShizukuSettings.Keys.KEY_PLUS_LOG_SHOW_COMMANDS to R.string.settings_plus_log_show_commands_title,
         )
 
     /** Privileged values the last import held back instead of switching on. */
@@ -388,7 +394,13 @@ object SettingsBackupManager {
                     when (val v = obj.get(key)) {
                         false -> editor.putBoolean(key, false)
                         true -> if (!prefs.getBoolean(key, false)) held[key] = true
-                        is String -> if (v.isNotEmpty() && v != prefs.getString(key, "")) held[key] = v
+                        // Narrowing `plus log` access is safe to apply like switching a key off.
+                        is String ->
+                            if (key == ShizukuSettings.Keys.KEY_PLUS_LOG_ACCESS && v != "all") {
+                                editor.putString(key, v)
+                            } else if (v.isNotEmpty() && v != prefs.getString(key, "")) {
+                                held[key] = v
+                            }
                     }
                     continue
                 }

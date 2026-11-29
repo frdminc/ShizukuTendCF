@@ -6,7 +6,7 @@
     <string name="server_clients_connected">%1$d applications connected</string>
 
     <!-- To translators: you can leave your here -->
-    <string name="translation_url">https://github.com/thejaustin/ShizukuPlus</string>
+    <string name="translation_url">https://crowdin.com/project/ShizukuPlus</string>
 
     <!-- UI Settings - Expressive -->
     <string name="settings_expressive_shapes">Expressive container shapes</string>
@@ -16,16 +16,36 @@
     <string name="settings_icon_style">Icon style</string>
     <string name="settings_shape_style">Container shape style</string>
     <string name="settings_animation_intensity">Animation intensity</string>
+    <string name="settings_expressive_motion_scheme">Springy motion</string>
+    <string name="settings_expressive_motion_scheme_summary">Bouncy Material 3 Expressive springs. Turn off for the calmer Standard motion. Animations above still decide whether anything moves</string>
+    <string name="settings_motion_preview_expressive">Expressive</string>
+    <string name="settings_motion_preview_standard">Standard</string>
+    <string name="settings_wavy_progress">Wavy progress</string>
+    <string name="settings_wavy_progress_summary">Progress bars and spinners draw the Material 3 Expressive wave instead of a flat line. Reopen screens to see the change</string>
+    <string name="settings_motion_preview_still">Animations are off, so this stays still</string>
 
     <!-- UI Settings - Display -->
     <string name="settings_edge_to_edge">Edge-to-edge layout</string>
     <string name="settings_blur_ui">Frosted glass effect</string>
+    <string name="settings_expressive_dialogs">Expressive dialogs</string>
+    <string name="settings_expressive_dialogs_summary">Material 3 Expressive layout and buttons for dialogs. Turn off for classic Material 3 dialogs.</string>
+    <string name="settings_expressive_dialogs_preview">Preview dialog</string>
+    <string name="settings_expressive_dialogs_preview_summary">Opens a sample dialog in the current style</string>
+    <string name="settings_expressive_dialogs_preview_title">Sample dialog</string>
+    <string name="settings_expressive_dialogs_preview_message">This is how alert dialogs look with your current settings.</string>
 
     <!-- UI Settings - One UI Theme -->
     <string name="settings_oneui_theme">One UI style</string>
     <string name="settings_oneui_theme_summary">Samsung-style large titles, rounder corners and bolder type. Your colors stay as set above.</string>
     <string name="settings_one_handed_mode">One-handed mode</string>
     <string name="settings_one_handed_mode_summary">Shift interactive content toward the bottom of the screen for comfortable thumb reach</string>
+    <string name="settings_apps_dock_style">Dock style</string>
+    <string name="settings_apps_dock_style_summary">Surface of the bottom dock on the Apps screen: the current card, a Material floating toolbar, or a toolbar docked to the bottom edge</string>
+    <string name="settings_apps_dock_style_card">Card</string>
+    <string name="settings_apps_dock_style_floating">Floating</string>
+    <string name="settings_apps_dock_style_docked">Docked</string>
+    <string name="settings_apps_controls_bottom">Search and filters at the bottom</string>
+    <string name="settings_apps_controls_bottom_summary">On the Apps screen, keep search, filters and sort in a bar above the navigation bar, and show selection actions there too</string>
 
     <!-- UI Settings - Typography & Layout -->
     <string name="settings_bold_typography">Bold typography</string>
@@ -33,10 +53,6 @@
 
     <!-- UI Settings - Corner Rounding -->
     <string name="settings_corner_rounding_override">Corner rounding</string>
-
-    <!-- UI Settings - System-following -->
-    <string name="settings_follow_system_animations">Follow system animations</string>
-    <string name="settings_follow_system_animations_summary">Respect your device\'s animation speed setting from Developer Options</string>
 
     <string-array name="icon_styles">
         <item>Filled</item>
@@ -92,16 +108,6 @@
         <item>3</item>
     </string-array>
 
-    <string-array name="status_card_outline_styles">
-        <item>Material (theme color)</item>
-        <item>Green / Red (status color)</item>
-    </string-array>
-    <string-array name="status_card_outline_styles_value" translatable="false">
-        <item>material</item>
-        <item>status</item>
-    </string-array>
-
-
     <!-- Home - Status -->
     <string name="home_status_service_is_running">%1$s is running</string>
     <string name="home_status_service_not_running">%1$s is not running</string>
@@ -154,6 +160,7 @@
     <string name="dialog_wireless_adb_not_enabled">Wireless debugging is not enabled.\nNote, before Android 11, to enable wireless debugging, computer connection is a must.</string>
     <string name="dialog_usb_debugging_not_enabled">USB debugging is not enabled.\nPlease enable it in \"Developer Options\".</string>
     <string name="dialog_adb_pairing_message">Please start pairing by performing the following steps:\n- Navigate to \"Developer Options\"\n- Enable \"USB debugging\" and \"Wireless debugging\"\n- Tap the left side of \"Wireless debugging\"\n- Tap \"Pair device with pairing code\"\n- Input the pairing code in the notification</string>
+    <string name="wss_permission_manual_command">Shizuku+ couldn\'t grant itself the WRITE_SECURE_SETTINGS permission. Run this ADB command once from a computer:\n\n%1$s</string>
     <string name="dialog_adb_pairing_accessibility_permission">On Android 13+, sideloaded apps have restricted settings locked by default for security, which blocks enabling the pairing accessibility service.\n\nTo allow it easily on your device:\n1. Tap \"Open app info settings\" below\n2. Tap the ⋮ (three dots) menu in the top right corner\n3. Tap \"Allow restricted settings\" and confirm your biometric/PIN\n4. Return here and tap Continue\n\nAlternatively, you can run this ADB command:\n\n%2$s</string>
 
     <!-- Service Doctor -->
@@ -277,12 +284,23 @@
     <string name="app_management_hidden">App hidden</string>
     <string name="app_management_selected">%d selected</string>
     <string name="app_management_undo">Undo</string>
+    <plurals name="app_management_bulk_allowed">
+        <item quantity="one">Allowed %d app</item>
+        <item quantity="other">Allowed %d apps</item>
+    </plurals>
+    <plurals name="app_management_bulk_denied">
+        <item quantity="one">Denied %d app</item>
+        <item quantity="other">Denied %d apps</item>
+    </plurals>
 
     <!-- Application management - search / filter / sort -->
     <string name="app_management_hint_search">Search apps…</string>
     <string name="app_management_filter_all">All</string>
     <string name="app_management_filter_granted">Granted</string>
     <string name="app_management_filter_denied">Denied</string>
+    <string name="app_management_group_by_access">Group</string>
+    <string name="app_management_section_allowed">Allowed · %1$d</string>
+    <string name="app_management_section_not_allowed">Not allowed · %1$d</string>
     <string name="app_management_filter_hidden">Hidden</string>
     <string name="app_management_action_sort">Sort</string>
     <string name="app_management_action_hidden_apps">Hidden apps</string>
@@ -299,7 +317,7 @@
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[It\'s highly possible that your device manufacturer limits the permission of adb.<p>There may be a solution for your system in <b><a href=\"%1$s\">this document</a></b>.]]></string>
     <string name="app_management_item_summary_requires_root">* requires Shizuku runs with root</string>
     <string name="app_management_item_summary_partial_root">⚠ Partially supported — some functions still need Shizuku with root</string>
-    <string name="app_management_item_summary_requires_plus">* requires Shizuku+ Enhanced API</string>
+    <string name="app_management_item_summary_requires_plus">* requires Shizuku+ controls in Apps</string>
     <string name="app_management_item_summary_trusted_signer">Always allowed: signed with a key this build trusts</string>
     <string name="app_management_item_state_trusted_signer">Always on, can\'t be turned off</string>
     <string name="app_management_enhancements">Enhancements</string>
@@ -320,6 +338,9 @@
     <string name="terminal_tutorial_1">Export the files to a new folder.</string>
     <string name="terminal_tutorial_1_description">Two files will be exported: %1$s and %2$s. If the files already exist in the selected folder, they will be deleted.</string>
     <string name="terminal_export_files">Export files</string>
+    <string name="terminal_tutorial_export_summary_no_su">Export the files (%1$s, %2$s and %3$s) to a new folder.</string>
+    <string name="terminal_export_su">Also export su (SU Bridge)</string>
+    <string name="terminal_export_su_note">Only for scripts that need root through SU Bridge. Copied into a terminal app, it replaces that app\'s own su and reports itself as Magisk, which banking and Google Wallet apps can flag. Exporting again with this off removes it from the folder. To get Termux\'s own su back: pkg reinstall termux-tools</string>
     <string name="terminal_tutorial_2">Use your terminal app to copy the files to its private files directory.</string>
     <string name="terminal_tutorial_2_description">Tip: If your terminal app\'s home directory (~) is in the private files directory, placing the files there will allow you to run %1$s without writing the path.\n\nOtherwise, you can create an alias for %2$s in your terminal app\'s %3$s configuration file.</string>
     <string name="terminal_tutorial_3">Open a shell or run a Shizuku+ command:</string>
@@ -358,7 +379,7 @@
 
     <!-- Onboarding -->
     <string name="onboarding_welcome_title">Welcome to Shizuku+</string>
-    <string name="onboarding_welcome_desc">An enhanced Shizuku with powerful app management features. Swipe gestures, quick actions, and customizable experiences — all in one place.</string>
+    <string name="onboarding_welcome_desc">Shizuku+ lets apps you approve use system features that normally need root or a computer. On top of Shizuku it adds Root and Dhizuku support, limits for what each app can do, a Service Doctor that helps when it stops working, and extra tools for developers. Setup takes a few minutes, and you choose which apps get access.</string>
     <string name="onboarding_swipe_title">Default Gestures</string>
     <string name="onboarding_swipe_desc">By default, in the app management list, swipe right to open an app or swipe left to view its system settings page.</string>
     <string name="onboarding_gestures_title">Custom Gestures</string>
@@ -367,6 +388,7 @@
     <string name="onboarding_longpress_desc">Choose which actions appear when you long-press an app, or enable Shizuku+ exclusive features like Dhizuku Mode.</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_restore_invalid">Not a Shizuku+ backup</string>
     <string name="onboarding_get_started">Get Started</string>
     <string name="onboarding_setup_title">Start Shizuku+</string>
     <string name="onboarding_setup_desc">Choose how to start Shizuku+ on this device. You can also do this later from the main screen.</string>
@@ -375,6 +397,10 @@
     <string name="onboarding_setup_wadb_desc">Android 11+, no computer needed. Uses wireless debugging.</string>
     <string name="onboarding_setup_root_desc">Your device is rooted. Start Shizuku with root access.</string>
     <string name="onboarding_setup_adb_desc">Any device. Run one ADB command from a computer to get started.</string>
+    <string name="onboarding_setup_pair">Pair</string>
+    <string name="onboarding_setup_step_pair">Step 1 of 2: pair</string>
+    <string name="onboarding_setup_step_start">Step 2 of 2: start</string>
+    <string name="onboarding_setup_running_hint">That worked. Tap Next to keep going.</string>
     <string name="onboarding_layout_nav_title">Home &amp; Navigation</string>
     <string name="onboarding_layout_nav_desc">Tailor your daily workspace. Drag to reorder cards on Home, or use the floating pill navigation bar.</string>
     <string name="onboarding_floating_nav_title">Floating Navigation Bar</string>
@@ -382,26 +408,41 @@
     <string name="onboarding_activity_log_title">History on Home Screen</string>
     <string name="onboarding_activity_log_desc">View recent starts and app activations at a glance</string>
     <string name="onboarding_security_doctor_title">Network Shield &amp; Doctor</string>
-    <string name="onboarding_security_doctor_desc">Automatic dual-stack protection secures your active debugging port on untrusted Wi-Fi, while Service Doctor monitors background health.</string>
+    <string name="onboarding_security_doctor_desc">Shizuku+ can protect the connection it opens on public Wi-Fi, and Service Doctor keeps an eye on whether everything is still working.</string>
     <string name="onboarding_network_guard_title">Network Trust Shield</string>
-    <string name="onboarding_network_guard_desc">Block TCP starts on open or untrusted networks</string>
+    <string name="onboarding_network_guard_desc">Won\'t start Shizuku+ over the network on open Wi-Fi (no password). Pick trusted networks in Settings.</string>
     <string name="onboarding_watchdog_title">Watchdog Background Keepalive</string>
-    <string name="onboarding_watchdog_desc">Automatically heal and revive the server if killed</string>
+    <string name="onboarding_assistant_title">How much should Service Doctor help?</string>
+    <string name="onboarding_assistant_off">Off</string>
+    <string name="onboarding_assistant_quiet">Quiet</string>
+    <string name="onboarding_assistant_balanced">Balanced</string>
+    <string name="onboarding_assistant_active">Active</string>
+    <string name="onboarding_assistant_desc_off">Only warnings about your security. Nothing else.</string>
+    <string name="onboarding_assistant_desc_quiet">Tells you when something needs you. Never changes anything or makes suggestions.</string>
+    <string name="onboarding_assistant_desc_balanced">Tells you when something needs you, suggests fixes, and can restart the service or clear stale settings by itself. You can change this any time in Settings.</string>
+    <string name="onboarding_assistant_desc_active">Everything in Balanced, plus a notification for every problem it finds.</string>
+    <string name="onboarding_assistant_preview_label">Preview</string>
+    <string name="onboarding_assistant_preview_off">No help shown. Security warnings still appear.</string>
+    <string name="onboarding_assistant_preview_chip">Something needs you</string>
+    <string name="onboarding_assistant_preview_fix_text">The service stopped. Start it again?</string>
+    <string name="onboarding_assistant_preview_fix_button">Fix</string>
+    <string name="onboarding_assistant_preview_notification">Service Doctor: the service stopped</string>
+    <string name="onboarding_watchdog_desc">Keeps a small notification showing and restarts Shizuku+ if it gets stopped. Turn it off any time in Settings.</string>
     <string name="onboarding_take_tour">Feature Tour</string>
     <string name="onboarding_take_tour_summary">Explore the new M3 Expressive look, home layout, and network trust shield</string>
     <string name="onboarding_returning_welcome_title">Welcome Back to Shizuku+</string>
     <string name="onboarding_returning_welcome_desc">Your existing permissions, setup, and authorized apps remain fully preserved. Discover what\'s new in this release:</string>
     <string name="onboarding_returning_status_preserved">Setup &amp; apps intact</string>
     <string name="onboarding_returning_feat_m3e_title">Material 3 Expressive UI</string>
-    <string name="onboarding_returning_feat_m3e_desc">Fluid spring physics, shape morphing, visual app icon picker, and interactive multi-toggle pills.</string>
+    <string name="onboarding_returning_feat_m3e_desc">A smoother, more playful look: things bounce and morph as you use them, and you can pick your app icon from a visual list.</string>
     <string name="onboarding_returning_feat_gestures_title">Connected Gestures &amp; Actions</string>
-    <string name="onboarding_returning_feat_gestures_desc">Segmented swipe action groups, tactile preview cards, and customized quick actions.</string>
-    <string name="onboarding_returning_feat_doctor_title">Adaptive Service Doctor</string>
-    <string name="onboarding_returning_feat_doctor_desc">Proactive background diagnostics, health monitoring, and one-tap automated self-healing.</string>
+    <string name="onboarding_returning_feat_gestures_desc">Swipe a row to do something quickly, with a preview of what each swipe does before you set it.</string>
+    <string name="onboarding_returning_feat_doctor_title">Service Doctor helps as you go</string>
+    <string name="onboarding_returning_feat_doctor_desc">Every check now explains itself in plain words, with the exact steps for your phone. Choose how much it speaks up in Settings, or turn it off.</string>
     <string name="onboarding_returning_feat_layout_nav_title">Floating Nav &amp; Modern Layouts</string>
-    <string name="onboarding_returning_feat_layout_nav_desc">Docked Floating Action Bar, customizable tab bar navigation, and collapsible settings categories.</string>
-    <string name="onboarding_returning_feat_wireless_title">Enhanced Wireless ADB &amp; Keypad</string>
-    <string name="onboarding_returning_feat_wireless_desc">Dedicated numeric keypad for pairing codes, on-device loopback ADB on 127.0.0.1, and auto-disable USB debugging.</string>
+    <string name="onboarding_returning_feat_layout_nav_desc">A floating bar to move around, tabs you can arrange, and settings grouped into sections you can fold away.</string>
+    <string name="onboarding_returning_feat_wireless_title">Easier wireless setup</string>
+    <string name="onboarding_returning_feat_wireless_desc">Type the pairing code on a number pad, and let Shizuku+ reconnect on its own after a restart.</string>
     <string name="onboarding_returning_action_jump">Jump to Dashboard</string>
 
     <!-- Swipe hint overlay -->
@@ -455,6 +496,14 @@
     <string name="settings_experimental_color_schemes_summary">Custom accents colour every part of the app, and High contrast and Android\'s contrast setting switch to matching high-contrast schemes</string>
     <string name="settings_experimental_category_color">Look &amp; motion</string>
     <string name="settings_experimental_screen_transitions_title">Material screen transitions</string>
+    <string name="settings_grayscale_off_icons_title">Greyscale off icons</string>
+    <string name="settings_grayscale_off_icons_summary">A setting\'s icon loses its colour while it\'s off or unavailable, and the colour flows back as you turn it on. Apps without access look the same in the app list.</string>
+    <string name="settings_home_quick_move_title">Quick card moves</string>
+    <string name="settings_home_quick_move_summary">Hold a card on Home and drag it somewhere new: letting go puts it down and you\'re done, without tapping Done. Holding a card without moving it still opens edit mode.</string>
+    <string name="settings_home_compact_cards_title">Compact Home cards</string>
+    <string name="settings_home_compact_cards_summary">Smaller titles, tighter padding and closer buttons on Home cards, so more fits on screen.</string>
+    <string name="settings_expressive_controls_preview_title">Expressive controls preview</string>
+    <string name="settings_expressive_controls_preview_summary">Wavy progress bars, the shape-morphing loading indicator, split buttons, multi-select button groups and the shorter flexible navigation bar from Material 3 Expressive. Reopen screens to see the change</string>
     <string name="settings_experimental_screen_transitions_summary">Screens and settings pages slide forward and back instead of exploding or cutting</string>
     <string name="custom_icon_studio_saved_success">Icon saved to Downloads/ShizukuPlus/Icons</string>
     <string name="custom_icon_studio_save_png_short">Save PNG</string>
@@ -508,6 +557,9 @@
     <string name="settings_problems_on_home_summary">Shizuku+\'s status card says what\'s wrong, even with helper notifications off</string>
     <string name="settings_toasts_over_other_apps">Messages over other apps</string>
     <string name="settings_toasts_over_other_apps_summary">Show Shizuku+\'s short messages while you\'re in another app. Off, they only show while Shizuku+ is open, and a pairing result comes as a notification</string>
+    <string name="settings_auto_restart_after_update">Restart after an update</string>
+    <string name="settings_auto_restart_after_update_summary">When the app is updated, restart Shizuku+ on its own so connected apps keep working. Apps using Shizuku+ lose connection for a few seconds. Off, you get a Restart button instead.</string>
+    <string name="snackbar_server_restarting">Shizuku+ was updated and is restarting to match.</string>
     <string name="settings_watchdog_auto_restart">Restart automatically</string>
     <string name="settings_watchdog_auto_restart_summary">Off, the Watchdog only shows the status notification and tells you when Shizuku+ stops</string>
     <string name="settings_watchdog_not_running">On, not running right now</string>
@@ -529,6 +581,8 @@
     <string name="settings_auto_disable_usb_debugging_summary">Disable USB debugging when stopping Shizuku</string>
     <string name="settings_language">Language</string>
     <string name="settings_translation">Participate in translation</string>
+    <string name="translation_coverage_line">Human %1$d%% · machine %2$d%%</string>
+    <string name="settings_translation_summary_partial">%1$s is %2$d%% human-translated and %3$d%% machine-drafted. Help us replace the drafts with real translations on Crowdin.</string>
     <string name="settings_translation_summary">Help us translate %s into your language</string>
     <string name="settings_version">Version</string>
     <string name="settings_developer_options_revealed">Developer Options revealed!</string>
@@ -540,6 +594,11 @@
     <string name="settings_enable_activity_log">Enable activity log</string>
     <string name="settings_enable_activity_log_summary">Record and display Shizuku API calls and events on the home screen.</string>
     <string name="settings_show_activity_log_home">Show activity log</string>
+    <string name="settings_activity_log_mode_summary">Records Shizuku API calls and events. “On + Home” also shows the latest ones as a card on Home.</string>
+    <string name="settings_open_activity_log">Open activity log</string>
+    <string name="activity_log_mode_off">Off</string>
+    <string name="activity_log_mode_on">On</string>
+    <string name="activity_log_mode_on_home">On + Home</string>
     <string name="settings_show_status_card_outline">Status card outline</string>
     <string name="settings_show_status_card_outline_summary">Show a colored outline on the service status card</string>
     <string name="settings_update_app_database">Update app database</string>
@@ -580,8 +639,10 @@
     <string name="dhizuku_device_owner_desc">Required for Dhizuku Mode to share Device Owner privileges with authorized apps.</string>
     <string name="dhizuku_device_owner_enabled">Dhizuku Device Owner Enabled</string>
     <string name="dhizuku_device_owner_disabled">Dhizuku Device Owner Disabled</string>
-    <string name="settings_enhanced_api">Shizuku+ Enhanced API</string>
-    <string name="settings_enhanced_api_summary">Enable advanced system interfaces for power users. Required for all exclusive Shizuku+ features.</string>
+    <string name="dhizuku_request_title">Allow &lt;b&gt;%1$s&lt;/b&gt; to use Device Owner access?</string>
+    <string name="dhizuku_request_message">The app asked through Dhizuku. It will be able to change device policies, like hiding apps or blocking settings, and it also gets regular Shizuku+ access, the same as approving a Shizuku request. You can revoke both later from the app list.</string>
+    <string name="dhizuku_request_allow">Allow</string>
+    <string name="dhizuku_request_deny">Deny</string>
     <string name="settings_themed_icon">Themed app icon</string>
     <string name="settings_themed_icon_summary">Use a Material You tinted version of the Shizuku+ icon when your launcher supports themed icons.</string>
     <string name="settings_themed_icon_open_settings">Open icon settings</string>
@@ -602,6 +663,8 @@
     <string name="settings_network_governor_plus_title">DNS Governor</string>
     <string name="settings_continuity_bridge_title">Continuity bridge</string>
     <string name="settings_activity_manager_plus_title">Process control</string>
+    <string name="settings_task_manager_plus_title">Recent tasks</string>
+    <string name="settings_task_manager_plus_summary">Lets launchers and recents screens list, preview, open and remove recent tasks.</string>
     <string name="settings_status_bar_governor_plus_title">Status bar control</string>
     <string name="settings_package_governor_plus_title">Package governor</string>
     <string name="settings_avf_manager_title">VM Manager</string>
@@ -630,7 +693,6 @@
     <string name="settings_ai_automation_experimental">Experimental AI Automation</string>
     <string name="settings_ai_automation_experimental_summary">Enable gesture simulation, pixel capture, and text injection for AI-driven automation</string>
     <string name="settings_keystore_fallback">Software keystore fallback</string>
-    <string name="settings_keystore_fallback_summary">Cache the ADB RSA key encrypted with a software AES key when hardware KeyStore fails (e.g., Samsung Knox). Reduces pairing prompts but decreases security.</string>
     <string name="settings_samsung_uid_escalation">Samsung system UID escalation</string>
     <string name="settings_samsung_uid_escalation_summary">Attempt to escalate to UID 1000 (system) using an exploit specific to unpatched Samsung devices (by pascua28). No root required. Note: Samsung patched this on modern One UI (Android 12+).</string>
     <string name="settings_display_tuner_plus_title">Display tuner</string>
@@ -660,7 +722,7 @@
 
     <!-- Detailed Help Strings -->
     <string name="help_dhizuku_title">About Dhizuku Mode</string>
-    <string name="help_dhizuku_detail">Dhizuku allows Shizuku to share its Device Owner (DevicePolicyManager) privileges with third-party apps. This is essential for apps like Dhizuku Manager or certain kiosk-mode tools that need to manage system policies without being the sole Device Owner themselves.</string>
+    <string name="help_dhizuku_detail">Dhizuku allows Shizuku to share its Device Owner (DevicePolicyManager) privileges with third-party apps. This is essential for apps like Dhizuku Manager or certain kiosk-mode tools that need to manage system policies without being the sole Device Owner themselves.\n\nWhen an app asks for Dhizuku access, Shizuku+ shows an Allow/Deny prompt. Apps built with an older Dhizuku library (for example, Amarok 0.10.1) only look for the official Dhizuku app. For those, install the optional Shizuku+ Dhizuku Compat APK from the GitHub release. It can\'t be installed alongside the real Dhizuku app.</string>
 
     <string name="help_shell_interceptor_title">About Shell Accelerator</string>
     <string name="help_shell_interceptor_detail">The Shell Accelerator intercepts standard shell commands (am, pm, settings) and translates them directly into Shizuku server API calls. This avoids the high overhead of spawning a new /system/bin/sh process for every command, making automation in MacroDroid or Tasker significantly faster and more battery-efficient.</string>
@@ -686,12 +748,13 @@
     <string name="help_network_governor_plus_title">About Network &amp; DNS Governor</string>
     <string name="help_network_governor_plus_detail">The Network Governor provides privileged access to the INetworkPolicyManager and Private DNS settings. It can enforce POLICY_REJECT_ALL for individual apps, providing a robust, system-level firewall that works even on Wi-Fi and 5G connections without an active VPN tunnel.</string>
 
+    <string name="help_task_manager_plus_title">About Recent Tasks access</string>
+    <string name="help_task_manager_plus_detail">Recent Tasks access lets apps you have allowed show your recent apps with thumbnails, bring one back to the front, or swipe one away. It only reads what the system recents screen already shows and never touches accounts or profiles.</string>
     <string name="help_activity_manager_plus_title">About Deep Process Control</string>
     <string name="help_activity_manager_plus_detail">Deep Process Control allows the server to bypass standard app-hibernation and standby restrictions. It can force apps into the RESTRICTED standby bucket or perform a true deepForceStop (killing all services and background jobs), which is essential for aggressive battery-saving tools.</string>
 
     <!-- Plus settings category titles -->
     <string name="settings_plus_category_core">Core</string>
-    <string name="settings_plus_category_developer">Experimental tools</string>
     <string name="settings_root_magisk_mocking">Magisk Environment Mocking</string>
     <string name="settings_root_magisk_mocking_summary">Fakes Magisk binaries, properties, and internal folders to fool root-detecting applications.</string>
     <string name="settings_root_auto_grant">Auto-Approval Bridge</string>
@@ -725,10 +788,8 @@
     <string name="help_root_busybox_title">About BusyBox Simulation</string>
     <string name="help_root_busybox_detail">BusyBox is a suite of Unix utilities common on rooted devices. Some older root apps check for its existence before running their logic. This module returns a simulated successful response for the \'busybox\' command.</string>
 
-    <string name="settings_vector_summary">Enable hardware-accelerated vector rendering for improved graphics performance</string>
     <string name="settings_experimental_root_summary">Enable compatibility layer for root-based operations via Shizuku</string>
     <string name="settings_spoof_device_summary">Report a different device model to apps for compatibility or testing purposes</string>
-    <string name="settings_vector_experimental">Vector acceleration</string>
     <string name="settings_experimental_root_experimental">Extended root compatibility</string>
     <string name="settings_spoof_device_experimental">Spoof device identity</string>
     <string name="settings_open_source_licenses">Open source licenses</string>
@@ -738,12 +799,21 @@
     <!-- Root Integration (renamed from Legacy Compatibility) -->
     <string name="settings_adb_proxy">Local ADB Proxy Server</string>
     <string name="settings_adb_proxy_summary">Emulate an ADB server on port 15555 to support apps requiring Wireless ADB without keeping the system feature active.</string>
+    <string name="settings_adb_auth_timeout">ADB authorization time limit</string>
+    <string name="settings_adb_auth_timeout_summary">How long Android trusts a computer or app you allowed over ADB before asking again. Applies when Shizuku was started with ADB. "System default" leaves Android\'s own setting alone.</string>
+    <string name="adb_auth_timeout_system">System default</string>
+    <string name="adb_auth_timeout_1d">1 day</string>
+    <string name="adb_auth_timeout_7d">7 days</string>
+    <string name="adb_auth_timeout_30d">30 days</string>
+    <string name="adb_auth_timeout_never">Never expire</string>
+    <string name="adb_auth_timeout_never_warning_title">Keep ADB authorization forever?</string>
+    <string name="adb_auth_timeout_never_warning">Anyone who ever got your approval for ADB debugging stays trusted until you revoke it under Developer options. That keeps Shizuku starting without asking again, but a lost or shared computer keeps its access. A time limit is safer.</string>
+    <string name="adb_auth_timeout_never_confirm">Keep forever</string>
     <string name="settings_on_device_adb_tcp">On-device ADB over TCP</string>
     <string name="settings_on_device_adb_tcp_summary">Enable ADB TCP mode (port 5555) directly on the device. Requires Shizuku with root. Useful for ADB tools without WiFi.</string>
     <string name="settings_force_start_wadb">Bypass Wi-Fi check for WADB</string>
     <string name="settings_force_start_wadb_summary">Attempt to start Shizuku via ADB TCP even if Wi-Fi is disconnected. Useful for local loopback or mobile data ADB.</string>
     <string name="settings_usb_phone_switch_notify">USB connection &amp; switch notification</string>
-    <string name="settings_usb_phone_switch_notify_summary">Pin a notification with quick settings and tool shortcuts when connected to a phone or USB device</string>
     <string name="settings_fake_su">Root App Translator (SU Bridge)</string>
     <string name="settings_fake_su_summary">Allow standard root-only apps (like NeoBackup, AdAway, and Swift Backup) to work through Shizuku+ without permanently rooting your phone.</string>
     <string name="settings_root_integration_hub">Root compatibility hub</string>
@@ -810,7 +880,8 @@
 
     <!-- Sentry Offline Notice -->
     <string name="sentry_offline_notice_title">Crash Reporting Offline</string>
-    <string name="sentry_offline_notice_summary">Automatic crash reporting via Sentry is currently disabled due to quota limits (resets May 1st). Please report any crashes manually.</string>
+    <string name="sentry_offline_notice_summary">Automatic crash reporting via Sentry is currently disabled due to quota limits (resets on the 1st of each month). Please report any crashes manually.</string>
+    <string name="sentry_offline_notice_summary_format">Automatic crash reporting via Sentry is currently disabled due to quota limits (resets %1$s). Please report any crashes manually.</string>
     <string name="sentry_offline_report_github">Report on GitHub</string>
 
     <string name="manual_report_title">Manual Crash Report</string>
@@ -897,13 +968,53 @@
     <string name="doctor_check_local_network">Local Network Access</string>
     <string name="doctor_tip_local_network"><b>Local Network Access (%1$s)</b>: Android 16/17 requires this permission to discover and connect to the wireless-debugging service. Without it Shizuku+ silently fails to start in ADB mode. Tap Fix to grant it.</string>
     <string name="doctor_button_fix">Fix</string>
-    <string name="doctor_check_wallet_integrity">Google Wallet &amp; Play Integrity</string>
-    <string name="doctor_wallet_ok">Passes Integrity (No Root Residue)</string>
+    <string name="doctor_check_wallet_integrity">Google Wallet &amp; Messages (RCS)</string>
+    <string name="doctor_wallet_risk_root_compat">Extended root features are on</string>
+    <string name="doctor_wallet_su_bridge_on">SU Bridge is on, so Wallet and Messages may see root</string>
+    <string name="doctor_button_run">Run</string>
+    <string name="doctor_split_more_options">More repair options</string>
+    <string name="home_split_start_more">Pairing and setup guide</string>
+    <string name="settings_root_mocking_group_title">Pretend these are installed</string>
+    <string name="settings_root_mocking_group_summary">Answer apps that check for these root tools</string>
+    <string name="settings_root_mocking_group_iptables" translatable="false">iptables</string>
+    <string name="settings_root_mocking_group_magisk" translatable="false">Magisk</string>
+    <string name="settings_root_mocking_group_busybox" translatable="false">BusyBox</string>
+    <string name="doctor_split_choose_steps">Choose steps…</string>
+    <string name="in_dev_review_title">Some Plus features are now off by default</string>
+    <string name="in_dev_review_message">These Plus APIs are still in development, so they now start off. You had them on. Tick any you use to keep them on; you can change this later in Settings → Experimental. If you rely on one, please share what you use it for on GitHub. It helps decide what gets finished first.</string>
+    <string name="in_dev_review_save">Save</string>
+    <string name="in_dev_review_share">Save &amp; share use case</string>
+    <string name="in_dev_review_issue_title">Plus API use case: </string>
+    <string name="settings_developer_category_command_line">Command line</string>
+    <string name="settings_plus_log_access_title">`plus log` access</string>
+    <string name="settings_plus_log_access_summary">Which activity the `plus log` command shows to the terminal app that runs it. Shizuku+ itself always sees everything.</string>
+    <string name="plus_log_access_off">Off</string>
+    <string name="plus_log_access_own">This app</string>
+    <string name="plus_log_access_all">All apps</string>
+    <string name="settings_plus_log_show_commands_title">Show commands in `plus log`</string>
+    <string name="settings_plus_log_show_commands_summary">Include the full su commands apps ran. They can contain file paths, tokens or other private details.</string>
+    <string name="plus_log_all_warning_title">Show every app\'s activity?</string>
+    <string name="plus_log_all_warning_message">Any app that can run `plus log` will see which apps used Shizuku+ and when. Only turn this on if you trust every app that can reach the Shizuku+ command line.</string>
+    <string name="plus_log_commands_warning_message">Apps that can run `plus log` will see the exact commands other apps ran, which may include passwords, tokens or file paths.</string>
+    <string name="update_migrate_device_owner">This update is signed with a different key, so Android needs the current app removed first, and it won\'t remove an app that is Device Owner (Dhizuku Mode). To switch, turn off Dhizuku Mode in Settings → Root Integration (Remove Device Owner), back up your settings, then install the update.</string>
+    <string name="wallet_repair_title">Wallet &amp; Messages repair</string>
+    <string name="wallet_repair_learn_more">Learn more</string>
+    <string name="wallet_step_remove_su">Remove leftover su files</string>
+    <string name="wallet_step_su_bridge_off">Turn off SU Bridge and remove its su file</string>
+    <string name="wallet_step_mocking_off">Turn off Magisk and BusyBox mocking</string>
+    <string name="wallet_step_spoof_off">Turn off device spoofing and build.prop redirect</string>
+    <string name="wallet_step_root_compat_off">Turn off extended root, auto-grant and file interceptor</string>
+    <string name="wallet_step_refresh_integrity">Refresh Play Integrity (restarts Google Play services)</string>
+    <string name="wallet_step_restart_rcs">Restart Google Messages and Carrier Services (RCS)</string>
+    <string name="wallet_step_clear_wallet">Clear Google Wallet data (signs you out of Wallet)</string>
+    <string name="wallet_result_su_removed">Removed the su files.</string>
+    <string name="wallet_result_rcs_restarted">Restarted Google Messages and Carrier Services. RCS can take a few minutes to reconnect.</string>
+    <string name="wallet_result_rcs_needs_service">Start Shizuku+ first to restart Google Messages.</string>
+    <string name="doctor_wallet_ok">No root residue found</string>
     <string name="doctor_wallet_risk_tmp_su">Security Risk (su binary detected)</string>
-    <string name="doctor_wallet_risk_magisk">Security Risk (Magisk Mocking active)</string>
-    <string name="doctor_wallet_risk_busybox">Security Risk (BusyBox Mocking active)</string>
-    <string name="doctor_wallet_risk_spoof">Attestation Risk (Device Spoofing active)</string>
-    <string name="doctor_tip_wallet_integrity">Google Wallet &amp; Banking Apps: Detected root artifacts or active Magisk/BusyBox mocking cause "Device doesn\'t meet security standards" errors. Run the one-tap fix to purge su binaries and restore compliance.</string>
+    <string name="doctor_wallet_risk_magisk">Magisk or BusyBox mocking is on</string>
+    <string name="doctor_wallet_risk_spoof">Device spoofing or build.prop redirect is on</string>
+    <string name="doctor_tip_wallet_integrity">Google Wallet, Google Messages (RCS) and banking apps refuse to work when they see root traces: leftover su files, SU Bridge, Magisk/BusyBox mocking, device spoofing or extended root features. Run the Wallet &amp; Messages repair in Service Doctor to pick which to turn off and refresh what those apps remember.</string>
     <!--
       Three recovery outcomes — shown after the 1-tap wallet fix runs.
       ROOT:        Shizuku uid=0 — verdict files deleted, immediate recovery expected.
@@ -931,6 +1042,8 @@
     <string name="snackbar_battery_optimization_home">Battery optimization must be disabled for start on boot/watchdog to work properly.</string>
     <string name="snackbar_battery_optimization_settings">Please disable battery optimization to use this feature.</string>
     <string name="snackbar_action_fix">Fix</string>
+    <string name="permission_manager_toggle_server_error">Couldn\'t change this permission. Restart the Shizuku+ service and try again.</string>
+    <string name="snackbar_server_foreign">The running Shizuku service was started by another app or an older build, so Shizuku+ can\'t control it. Stop it from that app, or restart your phone, then start Shizuku+.</string>
     <string name="snackbar_server_version_skew">Shizuku+ was updated, but the running service is still on the old version. Restart it so connected apps keep working.</string>
     <string name="snackbar_action_restart">Restart</string>
 
@@ -1061,6 +1174,15 @@
     <string name="watchdog_status_running">Shizuku+ is running</string>
     <string name="watchdog_status_stopped">Shizuku+ isn\'t running</string>
     <string name="helper_notifications_channel">Helper notifications</string>
+    <string name="recommendation_battery_saver_title">Battery Saver is on</string>
+    <string name="recommendation_battery_saver_message">While Battery Saver is on, Android delays the checks that restart Shizuku+ if it stops, so it may stay stopped until you open the app. You can turn Battery Saver off, or exempt Shizuku+ in its settings.</string>
+    <string name="recommendation_battery_saver_open">Open Battery Saver</string>
+    <string name="settings_assistant_level">Service Doctor assistance</string>
+    <string name="settings_assistant_level_off">Off — security warnings only</string>
+    <string name="settings_assistant_level_quiet">Quiet — tells you, never acts</string>
+    <string name="settings_assistant_level_balanced">Balanced — tips and safe auto-fixes</string>
+    <string name="settings_assistant_level_active">Active — also notifies for every problem</string>
+    <string name="settings_assistant_level_custom">Custom — set one by one below</string>
     <string name="settings_helper_notifications">Helper notifications</string>
     <string name="settings_helper_notifications_off">Off</string>
     <string name="settings_helper_notifications_stopped">When Shizuku+ stops or needs you</string>
@@ -1079,6 +1201,9 @@
     <string name="doctor_report_failed_fixes_title">Tell me what it couldn\'t fix</string>
     <string name="doctor_report_failed_fixes_desc">When self-healing tries a fix in the background and it doesn\'t work, show it in the helper notifications</string>
     <string name="watchdog_turn_off">Turn Off</string>
+    <string name="watchdog_possible_cause">Possible cause: %1$s.</string>
+    <string name="watchdog_cause_battery_saver">Battery Saver is on</string>
+    <string name="watchdog_cause_battery_optimization">battery optimization is still on for Shizuku+</string>
     <string name="watchdog_shizuku_crashed_title">Shizuku crashed recently</string>
     <string name="watchdog_shizuku_crashed_text">Watchdog restarted the service. Tap to learn about potential fixes to prevent future crashes.</string>
     <string name="battery_exemption_channel_name">Battery optimization</string>
@@ -1128,7 +1253,7 @@
     <string name="settings_main_nav_startup_behavior_title">Startup &amp; behavior</string>
     <string name="settings_main_nav_startup_behavior_summary">Boot options, watchdog, ADB, firewall and install checks</string>
     <string name="settings_main_nav_advanced_diagnostics_title">Advanced &amp; diagnostics</string>
-    <string name="settings_main_nav_advanced_diagnostics_summary">Enhanced API, diagnostics &amp; backup</string>
+    <string name="settings_main_nav_advanced_diagnostics_summary">Plus APIs, diagnostics &amp; backup</string>
     <string name="settings_main_nav_about_summary">Version, release changelog, licenses, and developer options</string>
     <string name="settings_accent_violet_applied">Midnight Violet applied</string>
     <string name="settings_accent_green_applied">Forest Green applied</string>
@@ -1213,18 +1338,11 @@
     <string name="safety_check_unknown">%1$s: hasn\'t seen this exact app</string>
     <string name="safety_check_bad_key">%1$s: API key was rejected</string>
     <string name="safety_check_unavailable">%1$s: couldn\'t check right now</string>
-    <string name="settings_verify_apk_fdroid_title">F-Droid / IzzyOnDroid Index</string>
     <string name="settings_verify_apk_virustotal_title">VirusTotal check</string>
     <string name="settings_verify_apk_pithus_title">Pithus check</string>
     <string name="settings_verify_apk_local_badge">Source and signer, offline</string>
-    <string name="settings_verify_apk_fdroid_badge">F-Droid Metadata</string>
     <string name="settings_verify_apk_virustotal_badge">Hash lookup, 70+ scanners</string>
     <string name="settings_verify_apk_pithus_badge">Hash lookup, malware intel</string>
-    <string name="settings_verify_engines_posture">%1$d of %2$d Security Engines Active</string>
-    <string name="settings_verify_key_required_hint">Key required · Tap to set</string>
-    <string name="settings_verify_key_saved_hint">Key active · Hold to edit</string>
-    <string name="settings_plus_governors_posture">%1$d of %2$d Governors Active</string>
-    <string name="settings_plus_governors_help_hint">Hold any governor for architecture details</string>
 
     <!-- Custom accent color preference (settings_personalization.xml) -->
     <string name="settings_custom_accent_title">Custom Accent Color</string>
@@ -1250,7 +1368,25 @@
     <string name="settings_floating_nav_style_compact">Compact</string>
     <string name="settings_floating_nav_style_capsule">Expressive Capsule</string>
     <string name="settings_floating_nav_tabs_title">Tabs</string>
-    <string name="settings_floating_nav_tabs_summary">Home and Settings always show. %1$s</string>
+    <string name="settings_floating_nav_tabs_summary">Customize and reorganize up to 5 categories: %1$s</string>
+    <string name="nav_customizer_title">Customize Navigation Bar</string>
+    <string name="nav_customizer_subtitle">Choose 2 to 5 categories and arrange them in your preferred order</string>
+    <string name="nav_customizer_active_tabs">Active Tabs (%1$d/5)</string>
+    <string name="nav_customizer_available_tabs">Available Tabs</string>
+    <string name="nav_customizer_preset_center_5">Home Center (5)</string>
+    <string name="nav_customizer_preset_center_3">Home Center (3)</string>
+    <string name="nav_customizer_preset_default">Default (4)</string>
+    <string name="nav_customizer_preset_all">Doctor + Settings (5)</string>
+    <string name="nav_customizer_preset_terminal">Terminal + Settings (5)</string>
+    <string name="nav_customizer_center_badge">Center</string>
+    <string name="nav_customizer_min_error">At least 2 tabs required</string>
+    <string name="nav_customizer_max_error">Maximum of 5 tabs allowed</string>
+    <string name="nav_tab_home_desc">Main launchpad &amp; service status</string>
+    <string name="nav_tab_apps_desc">App permissions, profiles &amp; backup</string>
+    <string name="nav_tab_hub_desc">System metrics, controls &amp; scripts</string>
+    <string name="nav_tab_doctor_desc">Diagnostic engine &amp; health repair</string>
+    <string name="nav_tab_terminal_desc">Interactive shell &amp; command runner</string>
+    <string name="nav_tab_settings_desc">Appearance, behavior &amp; system options</string>
     <string name="settings_experimental_summary">Try features that are still being polished</string>
     <string name="settings_experimental_category_personalization">Home &amp; app identity</string>
     <string name="settings_experimental_app_identity_title">App icon &amp; name customization</string>
@@ -1291,7 +1427,6 @@
     <string name="settings_personalization_category_app_identity">App icon &amp; name</string>
     <string name="settings_personalization_category_motion_haptics">Motion &amp; haptics</string>
     <string name="settings_personalization_category_layout_nav">Text &amp; layout</string>
-    <string name="settings_plus_category_system_performance">System &amp; performance</string>
     <string name="settings_plus_category_security_access">Security &amp; access</string>
     <string name="settings_plus_category_backup_restore">Backup &amp; restore</string>
     <string name="settings_root_category_stock_compat">Stock Shizuku compatibility</string>
@@ -1343,13 +1478,22 @@
     
     <!-- Developer Options -->
     <string name="settings_developer_options">Developer Options</string>
-    <string name="settings_developer_options_summary">Virtualization, device spoofing, and experimental features</string>
+    <string name="settings_developer_options_summary">Debug tools and unrestricted access</string>
     <string name="settings_notification_system_title">Notification system</string>
     <string name="settings_notification_system_summary">Allow Shizuku+ to post status, diagnostic, and crash recovery notifications</string>
+    <string name="settings_setting_disabling_optional_title">Make setting disabling optional</string>
+    <string name="settings_setting_disabling_optional_summary">Bypass dependency checks and lockouts so all settings remain enabled and configurable</string>
+    <string name="settings_hide_top_settings_with_navbar_title">Hide header Settings when in nav bar</string>
+    <string name="settings_hide_top_settings_with_navbar_summary">Automatically hide the top app bar Settings button when Settings is active in the navigation bar</string>
     <string name="settings_auto_update_title">Auto-check for updates</string>
     <string name="settings_auto_update_summary">Automatically check for new versions on app startup</string>
     <string name="settings_auto_install_title">Auto-install updates</string>
     <string name="settings_auto_install_summary">Automatically download and prompt to install updates (requires permission)</string>
+    <string name="settings_update_mode_title">Automatic updates</string>
+    <string name="settings_update_mode_summary">Check: look for new versions when the app opens. Install: also download them and ask to install (needs the install-apps permission).</string>
+    <string name="update_mode_off">Off</string>
+    <string name="update_mode_check">Check</string>
+    <string name="update_mode_install">Install</string>
     <string name="settings_update_channel_title">Update channel</string>
     <string name="update_channel_stable">Stable</string>
     <string name="update_channel_dev">Dev / Pre-release</string>
@@ -1379,6 +1523,9 @@
     <string name="update_installing_progress">Installing Shizuku+ %1$s…</string>
     <string name="update_run_in_background">Run in background</string>
     <string name="update_installed_success">Update installed successfully!</string>
+    <string name="update_install_blocked_title">Update couldn\'t be installed</string>
+    <string name="update_install_blocked_conflict">Android blocked this update because it clashes with %1$s, which is also installed. This is a Shizuku+ bug, so please report it on GitHub. Your current version keeps working.</string>
+    <string name="update_install_blocked_unknown_app">another app</string>
     <string name="update_signature_mismatch_title">Signature Mismatch</string>
     <string name="update_signature_mismatch_migrate_message">Your currently installed app is signed with a different key than this official release (such as a local debug build). Android prevents standard in-place updates when signing keys differ.\n\nSince Shizuku is active, Shizuku+ can back up your settings, reinstall the update, and restore your configuration automatically.\n\nMigrate now?</string>
     <string name="update_signature_mismatch_manual_message">The downloaded update is signed with the official release key, but your currently installed app has a different signing key (such as a local debug build). Android prevents in-place updates when keys differ.\n\nTo update, back up your settings in Settings → Backup &amp; Restore, uninstall this version, and install the new update.</string>
@@ -1449,11 +1596,19 @@
     <string name="changelog_badge_installed">Installed</string>
     <string name="changelog_badge_prerelease">Pre-release</string>
     <string name="changelog_badge_new">New</string>
+    <string name="changelog_badge_left_off">You were here</string>
     <string name="changelog_show_more">Show %d more</string>
     <string name="changelog_show_less">Show less</string>
+    <string name="changelog_read_more">Read more</string>
     <string name="changelog_older_retry">Couldn\'t load older releases. Retry</string>
     <string name="changelog_summary_new_releases">%d new releases</string>
     <string name="changelog_summary_up_to_date">You\'re up to date</string>
+    <string name="changelog_expand_all">Expand all</string>
+    <string name="changelog_collapse_all">Collapse all</string>
+    <plurals name="changelog_highlights_more">
+        <item quantity="one">+%d more new feature below</item>
+        <item quantity="other">+%d more new features below</item>
+    </plurals>
     <plurals name="changelog_change_count">
         <item quantity="one">%d change</item>
         <item quantity="other">%d changes</item>
@@ -1487,7 +1642,49 @@
     <string name="dhizuku_setup_message">Dhizuku Mode requires Shizuku+ to be set as Device Owner. Run this command once via ADB while USB debugging is enabled:\n\n%1$s\n\nAfter running the command, restart Shizuku.</string>
     <string name="dhizuku_setup_copy">Copy Command</string>
     <string name="dhizuku_setup_copied">Command copied to clipboard</string>
+    <string name="settings_update_check_interval_title">Check for updates in the background</string>
+    <string name="settings_update_check_interval_open">Only when I open the app</string>
+    <string name="settings_update_check_interval_6h">Every 6 hours</string>
+    <string name="settings_update_check_interval_12h">Every 12 hours</string>
+    <string name="settings_update_check_interval_daily">Once a day</string>
+    <string name="update_available_channel">Update available</string>
+    <string name="update_available_notification_title">Shizuku+ %1$s is available</string>
+    <string name="update_available_notification_title_pre">Shizuku+ %1$s (pre-release) is available</string>
+    <string name="update_available_notification_text">Tap to see what\'s new and update.</string>
+    <string name="dhizuku_setup_activate_now">Activate now</string>
+    <string name="settings_install_dhizuku_compat">Install Dhizuku Compat</string>
+    <string name="addon_menu_compat_hub">Install Compat Hub</string>
+    <string name="addon_menu_dhizuku_compat">Install Dhizuku Compat</string>
+    <string name="settings_install_dhizuku_compat_summary">Lets apps built on the older Dhizuku library, like Amarok 0.10.1, find Shizuku+</string>
+    <string name="dhizuku_compat_installing">Installing Dhizuku Compat…</string>
+    <string name="dhizuku_compat_installed">Dhizuku Compat installed</string>
+    <string name="dhizuku_compat_install_failed">Couldn\'t install Dhizuku Compat</string>
+    <string name="dhizuku_activate_success">Shizuku+ is now the Device Owner</string>
+    <string name="dhizuku_activate_failed_title">Couldn\'t activate</string>
+    <string name="dhizuku_activate_failed_message">Android said:\n\n%1$s\n\nIf it mentions accounts or other users, this device still needs them removed (Settings → Accounts) before activating; you can add them back afterwards. If another app is already Device Owner, remove it from that app first.</string>
+    <string name="dhizuku_activate_other_users_title">Other profiles on this device</string>
+    <string name="dhizuku_activate_other_users_message">This device has other users or profiles:\n\n%1$s\n\nThat includes Secure Folder, work profiles, Private Space, Dual Messenger and dual apps. Making Shizuku+ the Device Owner can delete them and everything in them, so it won\'t activate while they exist.\n\nRemoving them yourself to activate may be permanent: Samsung doesn\'t let you create Secure Folder again while an app is Device Owner, and on One UI 8 and later Samsung Cloud can\'t restore it. Only a Smart Switch backup (PC or SD card) made beforehand can.</string>
+    <string name="dhizuku_limited_mode_use">Use limited mode</string>
+    <string name="dhizuku_activate_confirm_title">Before you activate</string>
+    <string name="dhizuku_activate_confirm_message">While Shizuku+ is Device Owner:\n\n• Secure Folder, work profiles, Private Space, Dual Messenger and dual apps can\'t be created\n• On Samsung, Galaxy Store may be hidden and Smart Switch may refuse to run\n• Android turns off the phone\'s backup service; Shizuku+ tries to turn it back on and tells you if it can\'t\n• Dhizuku apps you allow can set limits too; one that blocks Private Space makes Android remove it\n\nRemoving the Device Owner later lifts Android\'s limits, but on some Samsung phones Secure Folder may stay blocked until a factory reset.</string>
+    <string name="dhizuku_clear_owner_leftovers_title">Some limits are still set</string>
+    <string name="dhizuku_clear_owner_leftovers_message">The Device Owner is removed, but these are still set:\n\n%1$s\n\nSecure Folder, work profiles or Private Space may still refuse to be created. Restart the phone and check again; a Samsung (Knox) flag that stays set may only clear with a factory reset.</string>
+    <string name="dhizuku_limited_mode_title">Limited mode (Profile Owner)</string>
+    <string name="dhizuku_limited_mode_message">Shizuku+ becomes the Profile Owner of your main profile instead of Device Owner. Android allows that next to Secure Folder and other profiles and doesn\'t remove them.\n\nDhizuku apps can still hide and suspend apps, grant permissions and set restrictions, but can\'t install apps silently or change device-wide settings. Android turns off backup for your main profile; Shizuku+ tries to turn it back on.\n\nExperimental: this hasn\'t been tested next to Secure Folder on every Samsung version. Before continuing, back up Secure Folder with Smart Switch (PC or SD card); on One UI 8 and later Samsung Cloud can\'t restore it.</string>
+    <string name="dhizuku_limited_mode_activate">Activate limited mode</string>
+    <string name="dhizuku_activate_backup_off">Android\'s backup service is still off. Turn it back on in Settings → Google → Backup.</string>
+    <string name="dhizuku_limited_mode_success">Shizuku+ is now the Profile Owner (limited mode)</string>
+    <string name="settings_dhizuku_limited_mode_title">Dhizuku limited mode</string>
+    <string name="settings_dhizuku_limited_mode_summary">When Secure Folder or another profile blocks Device Owner, offer Profile Owner instead. No silent installs. Untested next to Secure Folder on some Samsung versions</string>
     <string name="dhizuku_status_active">Device Owner: Active</string>
+    <string name="dhizuku_status_active_limited">Profile Owner: Active (limited mode)</string>
+    <string name="settings_dhizuku_allowed_apps">Apps allowed to use Dhizuku</string>
+    <string name="settings_dhizuku_allowed_apps_none">No apps yet. Apps ask the first time they connect</string>
+    <string name="settings_dhizuku_allowed_apps_save">Save</string>
+    <plurals name="settings_dhizuku_allowed_apps_count">
+        <item quantity="one">%d app. Tap to review or remove</item>
+        <item quantity="other">%d apps. Tap to review or remove</item>
+    </plurals>
     <string name="dhizuku_status_not_set">Device Owner not set — tap for setup instructions</string>
 
     <!-- Clear Device Owner (Issue #237) -->
@@ -1509,12 +1706,12 @@
     <string name="settings_shadow_binder">App Cloaking &amp; Stealth Shield</string>
     <string name="settings_shadow_binder_summary">Hide Shizuku+ and selected sensitive apps from being detected by root-checkers, banking apps, and game scanners</string>
     <string name="settings_shadow_binder_hidden_packages">Hidden Packages</string>
-    <string name="settings_shadow_binder_hidden_packages_summary">Comma-separated list of package names to hide from other apps. If you have both OG Shizuku and Shizuku+ installed, add both (moe.shizuku.privileged.api, af.shizuku.manager) to prevent conflicts.</string>
+    <string name="settings_shadow_binder_hidden_packages_summary">Packages to hide from apps that use Shizuku+. It doesn\'t hide them from apps that ask Android directly, such as banking apps. If you have both stock Shizuku and Shizuku+ installed, add both (moe.shizuku.privileged.api, af.shizuku.plus.api) to prevent conflicts.</string>
 
     <!-- Automation Engine (Issue #435) -->
     <string name="settings_automation_trusted_networks">Trusted Networks</string>
     <string name="settings_automation_auto_hide_packages">Auto-Hide While Foregrounded</string>
-    <string name="settings_automation_auto_hide_packages_summary">Apps that are automatically added to Shadow Binder\'s hidden list only while they\'re open, on top of the Hidden Packages list above. Leave empty to manage hidden packages manually instead.</string>
+    <string name="settings_automation_auto_hide_packages_summary">While one of these apps is open, it\'s hidden from apps that use Shizuku+, on top of the Hidden Packages list above. It doesn\'t hide Shizuku+ from that app. Leave empty to manage hidden packages manually.</string>
 
     <plurals name="settings_shadow_binder_hidden_packages_count">
         <item quantity="one">%d app selected</item>
@@ -1549,7 +1746,6 @@
     <!-- APK verification API key strings -->
     <string name="verify_virustotal_key_title">VirusTotal API Key</string>
     <string name="verify_virustotal_key_required">An API key is required to use VirusTotal scanning</string>
-    <string name="verify_pithus_key_title">Pithus API Key (Optional)</string>
     <string name="verify_api_key_hint">Tap to enter API key</string>
     <string name="verify_api_key_configured">API key saved · tap to update</string>
     <string name="verify_get_api_key">Get API Key</string>
@@ -1674,6 +1870,10 @@
     <string name="app_profile_state_allow">Allow</string>
     <string name="app_profile_search_hint">Search apps…</string>
     <string name="app_profile_empty">No apps found</string>
+    <string name="app_profile_filter_configured">Configured</string>
+    <string name="app_profile_sort_configured">Configured</string>
+    <string name="app_profile_sort_name">Name</string>
+    <string name="app_profile_sort_package">Package</string>
     <string name="su_bridge_api36_adb_warning_title">Android 16 ADB Limitation</string>
     <string name="su_bridge_api36_adb_warning_body">The ADB shell process cannot write to /data/local/tmp on Android 16+. Export Shizuku files to a folder instead — the SU Bridge will use that exported path.</string>
     <string name="su_bridge_export_files">Export Files…</string>
@@ -1711,13 +1911,13 @@
 
     <!-- Hide backup settings (#461) -->
     <string name="settings_hide_backup_settings">Hide Backup &amp; Restore</string>
-    <string name="settings_hide_backup_settings_summary">Remove the Backup &amp; Restore section from the About settings screen</string>
+    <string name="settings_hide_backup_settings_summary">Remove the Backup &amp; Restore section from Advanced settings</string>
 
     <!-- Launcher icon &amp; stealth -->
     <string name="settings_hide_launcher_icon">Hide Launcher Icon</string>
     <string name="settings_hide_launcher_icon_summary">Remove the app from the launcher. Open via ADB or another app.</string>
     <string name="settings_stealth_mode_pkg_query">Package Query Filter</string>
-    <string name="settings_stealth_mode_pkg_query_summary">Hide Shizuku from package queries by other apps</string>
+    <string name="settings_stealth_mode_pkg_query_summary">Hide Shizuku from package queries made through Shizuku+</string>
 
     <!-- AI Bridge -->
     <string name="settings_ai_bridge_title">AI Bridge &amp; NPU</string>
@@ -1767,7 +1967,7 @@
 
     <!-- Stealth Mode -->
     <string name="help_stealth_mode_title">Stealth Mode</string>
-    <string name="help_stealth_mode_detail">Intercepts PackageManager queries at the Binder level and returns "not installed" for ShizukuPlus and Shizuku packages. Apps that use PM to detect root tools (banking apps, DRM checks) will not find them. Note: this only hides them from PackageManager queries — developer mode and USB debugging are still visible to apps that check Android settings directly.</string>
+    <string name="help_stealth_mode_detail">Intercepts PackageManager queries that apps make <b>through Shizuku+</b> and answers "not installed" for Shizuku+ and Shizuku packages. Apps that ask Android directly, which includes banking apps and DRM checks, aren\'t affected: hiding Shizuku from those needs root hooks (LSPosed/Xposed). Developer options and USB debugging are visible to any app that checks Android settings.</string>
 
     <!-- Per-section corner style options (shared by home card and settings card shape prefs) -->
     <string name="corner_style_sharp">Sharp / Flat</string>
@@ -1783,6 +1983,14 @@
     <string name="permission_manager_section_privileged">Privileged Permissions (shell-grantable)</string>
     <string name="permission_manager_section_runtime">Runtime Permissions</string>
     <string name="permission_manager_privileged_note">These permissions are normally restricted to system or root apps, but can be granted by the ADB shell process. Useful for backup apps (Neo Backup, Swift Backup) that need DUMP, READ_LOGS, or similar access.</string>
+    <string name="permission_manager_filter_all">All</string>
+    <string name="permission_manager_filter_privileged">Privileged</string>
+    <string name="permission_manager_filter_runtime">Runtime</string>
+    <string name="permission_manager_filter_granted">Granted</string>
+    <string name="permission_manager_filter_revoked">Revoked</string>
+    <string name="permission_manager_sort_name">Name</string>
+    <string name="permission_manager_sort_status">Status</string>
+    <string name="permission_manager_sort_type">Type</string>
 
     <!-- Home layout simulator accessibility labels (decorative preview widget — a11y toggles) -->
     <string name="accessibility_sim_toggle_adb">Toggle ADB start card visibility</string>
@@ -1903,6 +2111,9 @@
     <string name="log_entry_watchdog_default_on">Watchdog: turned on with the first server start (the default for a new install)</string>
     <string name="log_entry_watchdog_restarting">Watchdog: restarting after crash #%1$s</string>
     <string name="log_entry_watchdog_recovered">Watchdog: the server came back after the first restart</string>
+    <string name="log_entry_watchdog_recovered_n">Watchdog: the server came back after restart #%1$s</string>
+    <string name="log_entry_watchdog_recovered_retry">Watchdog: the server came back on the second try at restart #%1$s</string>
+    <string name="log_entry_watchdog_retrying">Watchdog: restart #%1$s didn\'t come back, trying once more</string>
     <string name="log_entry_watchdog_undid_background">Watchdog: re-enabled background activity that a battery restriction had blocked</string>
     <string name="log_entry_watchdog_undid_standby">Watchdog: moved the app out of the battery standby bucket that held back background work</string>
     <string name="log_entry_watchdog_undid_samsung">Watchdog: re-enabled the app that Samsung put in Deep sleeping apps</string>
@@ -2021,6 +2232,10 @@
     <string name="settings_root_to_adb_fallback_summary">Fall back to Wireless ADB automatically if root startup fails on boot or from the Quick Settings tile</string>
     <string name="settings_show_app_descriptions">Show app descriptions</string>
     <string name="settings_show_app_descriptions_summary">Display curated capability descriptions under known apps in the Apps list</string>
+    <string name="settings_app_details_mode_summary">Curated descriptions under known apps in the Apps list, optionally with hints about Plus features an app can use</string>
+    <string name="app_details_mode_off">Off</string>
+    <string name="app_details_mode_on">On</string>
+    <string name="app_details_mode_hints">On + Plus hints</string>
     <string name="settings_show_plus_feature_hints">Show Plus feature hints</string>
     <string name="settings_show_plus_feature_hints_summary">Highlight disabled global Plus features that an app can benefit from</string>
     <string name="settings_dpm_freeze_title">Freeze with Device Owner</string>
@@ -2051,4 +2266,49 @@
     <string name="adb_first_cert_message">No wireless debugging key is recorded for this boot yet. Record the key shown by this connection and start?\n\nNew key: %1$s</string>
     <string name="adb_pin_missing_notice">No key recorded for this boot yet. Wireless debugging was left on so you can open the app and tap Start to confirm the key.</string>
     <string name="adb_pin_changed_notice">Wireless debugging’s key changed. Wireless debugging was left on so you can open the app and tap Start to confirm it.</string>
+    <!-- App Reachability & Filtering -->
+    <string name="app_management_filter_user">User</string>
+    <string name="app_management_filter_system">System</string>
+    <string name="backup_filter_frozen">Frozen</string>
+    <string name="app_picker_filter_selected">Selected</string>
+    <string name="sort_order_name">Name</string>
+    <string name="sort_order_package">Package</string>
+    <string name="sort_order_selected">Selected</string>
+    <string name="sort_order_frozen">Frozen</string>
+    <!-- Settings standardization: standard rows replacing the compound grids -->
+    <string name="settings_verify_virustotal_key_row">VirusTotal API key</string>
+    <string name="settings_verify_pithus_key_row">Pithus API key</string>
+    <string name="settings_verify_key_not_set">Not set · tap to add</string>
+    <string name="settings_verify_key_missing">Key required: this check is skipped until you add one</string>
+    <string name="settings_verify_key_cleared">API key removed</string>
+    <string name="verify_pithus_key_required">An API key is required to use Pithus scanning</string>
+    <string name="settings_animations_off">Off</string>
+    <string name="settings_animations_system">Follow system</string>
+    <string name="settings_animations_custom">Custom</string>
+    <string name="settings_status_outline_off">Off</string>
+    <string name="settings_status_outline_theme">Theme</string>
+    <string name="settings_status_outline_status">Status color</string>
+    <string name="settings_plus_category_plus_apis">Plus APIs</string>
+    <string name="settings_plus_app_controls">Shizuku+ controls in Apps</string>
+    <string name="settings_plus_app_controls_summary">Show freeze and window actions in the Apps list, and let you manage apps that use Shizuku+ APIs there. Turning this off doesn\'t limit apps that already have access.</string>
+    <string name="settings_experimental_category_in_development">Features in development</string>
+    <string name="settings_experimental_category_developer_previews">Developer previews</string>
+    <string name="settings_usb_phone_switch_notify_in_development">In development: saves your choice, but no notification is shown yet</string>
+    <string name="settings_keystore_fallback_in_development">In development: saves your choice, but nothing uses it yet. Planned: keep the ADB key in a software keystore when the hardware one fails</string>
+    <string name="settings_offer_crash_report_title">Offer crash report after a crash</string>
+    <string name="settings_offer_crash_report_summary">On builds without automatic crash reporting, ask on the next launch whether to send a report of the last crash</string>
+    <string name="nav_customizer_cd_drag">Drag to reorder</string>
+    <string name="nav_customizer_cd_move_up">Move up</string>
+    <string name="nav_customizer_cd_move_down">Move down</string>
+    <string name="nav_customizer_cd_remove">Remove tab</string>
+    <string name="nav_customizer_cd_add">Add tab</string>
+    <string name="nav_tab_move_left">Move left</string>
+    <string name="nav_tab_move_right">Move right</string>
+    <string name="nav_tab_shortcuts_action">Shortcuts</string>
+    <string name="nav_tab_moved_announcement">%1$s moved to position %2$d of %3$d</string>
+    <string name="settings_verify_group_title">App safety checks</string>
+    <string name="settings_verify_group_summary">Local scan, VirusTotal and Pithus lookups shown under each access request. The online ones need an API key.</string>
+    <string name="settings_verify_group_local">Local</string>
+    <string name="settings_verify_group_virustotal">VirusTotal</string>
+    <string name="settings_verify_group_pithus">Pithus</string>
 </resources>

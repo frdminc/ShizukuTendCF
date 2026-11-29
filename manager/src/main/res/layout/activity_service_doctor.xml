@@ -141,7 +141,8 @@
                         android:layout_height="24dp"
                         android:src="@drawable/ic_monitor_heart_24"
                         app:tint="?colorPrimary"
-                        android:contentDescription="@null" />
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -306,6 +307,14 @@
             </LinearLayout>
 
         </com.google.android.material.card.MaterialCardView>
+
+        <!-- Expressive controls preview: the M3 loading indicator while checks or a repair run. -->
+        <FrameLayout
+            android:id="@+id/scan_loading"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingVertical="16dp"
+            android:visibility="gone" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/check_list"

@@ -639,14 +639,14 @@ class AppViewHolder(
                     key = featureKey,
                     title = context.getString(R.string.settings_shell_interceptor),
                     isEnabled = ShizukuSettings.isShellInterceptorEnabled(),
-                    highlightKey = "plus_governors_module",
+                    highlightKey = "shell_interceptor_enabled",
                 )
             "storage_proxy" ->
                 GlobalPlusFeatureInfo(
                     key = featureKey,
                     title = context.getString(R.string.settings_storage_proxy),
                     isEnabled = ShizukuSettings.isStorageProxyEnabled(),
-                    highlightKey = "plus_governors_module",
+                    highlightKey = "storage_proxy_enabled",
                 )
             "overlay_manager_plus" ->
                 GlobalPlusFeatureInfo(
@@ -709,9 +709,38 @@ class AppViewHolder(
         }
     }
 
+    private val swipeActionIds = mutableListOf<Int>()
+
+    // Swipe gestures are invisible to TalkBack, so offer the same actions in its actions menu
+    // (#41). Rebinding clears the previous row's actions first.
+    private fun bindSwipeAccessibilityActions(context: android.content.Context) {
+        swipeActionIds.forEach {
+            androidx.core.view.ViewCompat
+                .removeAccessibilityAction(itemView, it)
+        }
+        swipeActionIds.clear()
+        if (!ShizukuSettings.isSwipeGesturesEnabled()) return
+        val host = context as? ApplicationManagementActivity ?: return
+        val item = data ?: return
+        listOf(ShizukuSettings.getSwipeRightAction(), ShizukuSettings.getSwipeLeftAction())
+            .filter { it != "none" }
+            .distinct()
+            .forEach { action ->
+                val label =
+                    af.shizuku.manager.activitylog.ActivityLogText
+                        .actionLabelRes(action) ?: return@forEach
+                swipeActionIds +=
+                    androidx.core.view.ViewCompat.addAccessibilityAction(itemView, context.getString(label)) { view, _ ->
+                        host.handleSwipeAction(item, action, view)
+                        true
+                    }
+            }
+    }
+
     override fun onBind() {
         val appInfo = ai ?: return
         val context = itemView.context
+        bindSwipeAccessibilityActions(context)
         val capturedPackage = packageName
         val capturedData = data
 
@@ -894,24 +923,15 @@ class AppViewHolder(
         granted: Boolean,
         animate: Boolean,
     ) {
-        val scale = if (granted) 1f else 0.9f
-        val alpha = if (granted) 1f else 0.6f
-        if (!animate) {
-            icon.scaleX = scale
-            icon.scaleY = scale
-            icon.alpha = alpha
-            return
-        }
-        with(af.shizuku.manager.utils.MotionUtils) {
-            icon.springTo(androidx.dynamicanimation.animation.SpringAnimation.SCALE_X, scale, com.google.android.material.R.attr.motionSpringFastSpatial)
-            icon.springTo(androidx.dynamicanimation.animation.SpringAnimation.SCALE_Y, scale, com.google.android.material.R.attr.motionSpringFastSpatial)
-            icon.springTo(androidx.dynamicanimation.animation.SpringAnimation.ALPHA, alpha, com.google.android.material.R.attr.motionSpringFastEffects)
-        }
+        // The same "off" look as a switch row that's off (shared, so the two never drift apart).
+        af.shizuku.manager.utils.OffStateIcon
+            .apply(icon, on = granted, animate = animate)
     }
 
     override fun onRecycle() {
         loadIconJob?.cancel()
         grantedLoadJob?.cancel()
         nameLoadJob?.cancel()
+        with(af.shizuku.manager.utils.MotionUtils) { icon.cancelAllSprings() }
     }
 }

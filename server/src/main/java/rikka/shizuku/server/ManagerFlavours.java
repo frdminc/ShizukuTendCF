@@ -30,6 +30,8 @@ final class ManagerFlavours {
     static final int START_UP_ATTEMPTS = 5;
     static final long START_UP_RETRY_MS = 1_000;
 
+    private static volatile Set<String> startedBy;
+
     private ManagerFlavours() {
     }
 
@@ -57,8 +59,12 @@ final class ManagerFlavours {
                 SystemClock.sleep(START_UP_RETRY_MS);
             }
             for (String flavour : flavours) {
-                ApplicationInfo ai = lookUp(flavour);
+                PackageInfo pi = lookUp(flavour);
+                ApplicationInfo ai = pi == null ? null : pi.applicationInfo;
                 if (ai != null && (classPath.equals(ai.sourceDir) || classPath.equals(ai.publicSourceDir))) {
+                    Set<String> signers = signerDigests(pi);
+                    if (signers == null) continue;
+                    startedBy = signers;
                     ServerConstants.MANAGER_APPLICATION_ID = flavour;
                     return true;
                 }
@@ -70,13 +76,31 @@ final class ManagerFlavours {
     }
 
     @Nullable
-    private static ApplicationInfo lookUp(String packageName) {
+    private static PackageInfo lookUp(String packageName) {
         try {
-            return Android17Compat.getApplicationInfo(packageName, 0, 0);
+            return Android17Compat.getPackageInfo(packageName, signerFlags(), 0);
         } catch (Throwable t) {
             LOGGER.w(t, "cannot look up %s", packageName);
             return null;
         }
+    }
+
+    /** The installed manager, provided its certificate still matches the APK that started us. */
+    @Nullable
+    static ApplicationInfo primary() {
+        PackageInfo manager = lookUp(ServerConstants.MANAGER_APPLICATION_ID);
+        return matchesStartSigner(manager) ? manager.applicationInfo : null;
+    }
+
+    private static boolean matchesStartSigner(@Nullable PackageInfo pi) {
+        Set<String> pinned = startedBy;
+        Set<String> current = signerDigests(pi);
+        if (pinned == null || current == null) return false;
+        if (pinned.equals(current)) return true;
+        // Android supplies a verified lineage for single-signer APKs after a key rotation.
+        return pinned.size() == 1 && current.size() == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                && pi.signingInfo != null && !pi.signingInfo.hasMultipleSigners()
+                && TrustedSigners.containsTrusted(pi.signingInfo.getSigningCertificateHistory(), pinned);
     }
 
     /** The other flavour's package name. */
@@ -162,7 +186,7 @@ final class ManagerFlavours {
             }
             PackageInfo manager = Android17Compat.getPackageInfo(ServerConstants.MANAGER_APPLICATION_ID, signerFlags(), 0);
             Set<String> ours = signerDigests(manager);
-            if (ours == null) {
+            if (ours == null || !matchesStartSigner(manager)) {
                 return null;
             }
             return theirs.equals(ours);

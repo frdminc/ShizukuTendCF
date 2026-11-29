@@ -21,7 +21,9 @@ class ThemeDelegateImpl : ThemeDelegate {
             ShizukuSettings.isBoldTypographyEnabled() + ShizukuSettings.isExpandedHeadersEnabled() +
             ShizukuSettings.getCornerRoundingOverride() + ShizukuSettings.isAmoledPlusEnabled() +
             ShizukuSettings.isHighContrastEnabled() + ShizukuSettings.isExpressiveAnimationsEnabled() +
-            ShizukuSettings.isExperimentalColorSchemesEnabled() + contrastLevel(context)
+            ShizukuSettings.isExperimentalColorSchemesEnabled() + contrastLevel(context) +
+            ShizukuSettings.isExpressiveDialogsEnabled() +
+            (ShizukuSettings.getPreferences()?.let { listOf("style_status_buttons", "style_nav_bar", "corners_nav_bar").joinToString { k -> it.getString(k, "") ?: "" } } ?: "")
     }
 
     override fun isUsingSystemColor(): Boolean = ThemeHelper.isUsingSystemColor()
@@ -84,10 +86,15 @@ class ThemeDelegateImpl : ThemeDelegate {
         // "default" = Modern's 32dp ExtraLarge (already set by shape overlay); "system" = no overlay.
         val cornerOverlayRes =
             when (ShizukuSettings.getCornerRoundingOverride()) {
+                "compact" -> R.style.ThemeOverlay_CornerRounding_Compact
+                "subtle" -> R.style.ThemeOverlay_CornerRounding_Subtle
                 "gentle" -> R.style.ThemeOverlay_CornerRounding_Gentle
+                "moderate" -> R.style.ThemeOverlay_CornerRounding_Moderate
                 "standard" -> R.style.ThemeOverlay_CornerRounding_Standard
                 "large" -> R.style.ThemeOverlay_CornerRounding_Large
+                "expanded" -> R.style.ThemeOverlay_CornerRounding_Expanded
                 "maximum" -> R.style.ThemeOverlay_CornerRounding_Maximum
+                "ultra" -> R.style.ThemeOverlay_CornerRounding_Ultra
                 else -> 0
             }
         if (cornerOverlayRes != 0) {
@@ -107,8 +114,18 @@ class ThemeDelegateImpl : ThemeDelegate {
             theme.applyStyle(if (dark) R.style.ThemeOverlay_HighContrast_Dark else R.style.ThemeOverlay_HighContrast, true)
         }
 
-        if (!ShizukuSettings.isExpressiveAnimationsEnabled()) {
+        // View progress indicators: the overlay swaps in MDC's Wavy styles (waveAmplitude,
+        // wavelength, waveSpeed, indicatorTrackGapSize), so no per-layout code is needed.
+        if (ShizukuSettings.isWavyProgressEnabled()) {
+            theme.applyStyle(R.style.ThemeOverlay_Expressive_Progress, true)
+        }
+
+        if (!ShizukuSettings.isExpressiveMotionScheme()) {
             theme.applyStyle(R.style.ThemeOverlay_Motion_Standard, true)
+        }
+
+        if (!ShizukuSettings.isExpressiveDialogsEnabled()) {
+            theme.applyStyle(R.style.ThemeOverlay_Dialogs_Classic, true)
         }
 
         val blackStyle = ThemeHelper.getThemeStyleRes(context)

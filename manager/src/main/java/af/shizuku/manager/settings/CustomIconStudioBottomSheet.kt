@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,9 +62,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SuggestionChip
@@ -432,7 +430,11 @@ private fun StudioContent(
 
         HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OutlinedButton(
@@ -970,26 +972,18 @@ private fun LabeledSlider(
     Slider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range)
 }
 
+/** The shared M3E connected button group (it already ticks the haptic on change). */
 @Composable
 private fun Segmented(
     options: List<Int>,
     selected: Int,
     onSelect: (Int) -> Unit,
-) {
-    val view = LocalView.current
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, res ->
-            SegmentedButton(
-                selected = selected == i,
-                onClick = {
-                    HapticUtils.segmentTick(view)
-                    onSelect(i)
-                },
-                shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
-            ) { Text(stringResource(res), maxLines = 2) }
-        }
-    }
-}
+) = ConnectedButtonGroup(
+    labels = options.map { stringResource(it) },
+    selectedIndex = selected,
+    enabled = true,
+    onSelect = onSelect,
+)
 
 @Composable
 private fun ShapeSwatch(

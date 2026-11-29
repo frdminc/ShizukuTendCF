@@ -2,6 +2,7 @@ package af.shizuku.manager.adb
 
 import af.shizuku.manager.ShizukuSettings
 import af.shizuku.manager.utils.HeadlessLogger
+import af.shizuku.manager.utils.SettingsHelper
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
@@ -66,7 +67,7 @@ object AdbServerPin {
         if (before != value && (setting == Settings.Global.ADB_ENABLED || usb != 1)) {
             store().clear()
         }
-        return Settings.Global.putInt(cr, setting, value)
+        return SettingsHelper.putGlobalSafely(context, setting, value.toLong())
     }
 }
 
