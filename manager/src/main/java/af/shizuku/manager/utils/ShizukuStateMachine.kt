@@ -58,7 +58,13 @@ object ShizukuStateMachine {
     // Resolve the main-thread registrations at dispatch time so removed listeners stay removed.
     private val mainDelivery =
         StateDelivery(
-            Iterable { listeners.asSequence().filter { it.onMainThread }.map { it.listener }.iterator() },
+            Iterable {
+                listeners
+                    .asSequence()
+                    .filter { it.onMainThread }
+                    .map { it.listener }
+                    .iterator()
+            },
             { state.get() },
         ) { e, s -> Timber.tag("ShizukuStateMachine").e(e, "State listener failed on %s", s) }
     private val startingTimestamp =
