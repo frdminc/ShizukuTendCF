@@ -180,11 +180,17 @@ class MdnsFallbackScenariosTest {
     @Test fun `legacy auth only on the TCP port adbd reports`() {
         val real = af.shizuku.manager.adb.AdbStarter.realIsLegacyAuthPort
         assertFalse(real(5555))
+        org.robolectric.shadows.ShadowSystemProperties
+            .override("persist.adb.tcp.port", "5555")
+        assertFalse(real(5555))
         world.adbdReportsTcpPort(5555)
         assertTrue(real(5555))
         assertFalse(real(37123))
         org.robolectric.shadows.ShadowSystemProperties
             .override("service.adb.listen_addrs", "tcp:5556")
+        assertFalse(real(5555))
+        org.robolectric.shadows.ShadowSystemProperties
+            .override("service.adb.listen_addrs", "tcp:192.0.2.1:5555")
         assertFalse(real(5555))
         org.robolectric.shadows.ShadowSystemProperties
             .override("service.adb.listen_addrs", "tcp:5556,tcp:5555")

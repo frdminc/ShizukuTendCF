@@ -47,21 +47,19 @@ object AdbStarter {
     private const val LOG = "AdbStarter"
 
     /**
-     * Whether adbd may be asked to use the legacy token challenge on [port] (see AdbClient's
-     * allowLegacyAuth): only on the TCP port adbd itself reports listening on
-     * (service.adb.tcp.port, then persist.adb.tcp.port), on every Android version, and not when
-     * service.adb.listen_addrs puts adbd on other addresses (adbd then ignores the port
-     * properties). A device whose properties cannot be read gets no legacy connection. Old TVs
-     * without TLS fall back to the configured TCP port, as EnvironmentUtils does.
+     * A legacy challenge has no server certificate. Limit it to the live adbd TCP port.
+     * A saved port or a listener bound to another interface does not identify a loopback peer.
      */
     internal val realIsLegacyAuthPort: (Int) -> Boolean = { port ->
         val listen =
             af.shizuku.common.util.EnvironmentUtils
                 .getAdbListenAddrs()
         port in 1..65535 &&
-            port == EnvironmentUtils.getAdbTcpPort() &&
-            (listen.isBlank() || listen.split(',').any { it.trim().endsWith(":$port") })
+            port == android.os.SystemProperties.getInt("service.adb.tcp.port", -1) &&
+            (listen.isBlank() || listen.split(',').any { it.trim() == "tcp:$port" })
     }
+
+    internal fun canUseLegacyAuth(host: String, port: Int): Boolean = (host == "127.0.0.1" || host == "::1") && isLegacyAuthPort(port)
 
     @VisibleForTesting
     internal var isLegacyAuthPort: (Int) -> Boolean = realIsLegacyAuthPort
@@ -222,7 +220,7 @@ object AdbStarter {
                                 p,
                                 key,
                                 onPending,
-                                allowLegacyAuth = { required == null && isLegacyAuthPort(p) },
+                                allowLegacyAuth = { required == null && canUseLegacyAuth(targetHost, p) },
                                 pinChangeLog = log,
                                 expectedPin = expected,
                                 requireRecordedPin = p == AdbServerPin.pendingPortForCurrentBoot(),
@@ -368,7 +366,7 @@ object AdbStarter {
                     connectAdaptive(
                         "127.0.0.1",
                         port,
-                        newClient = { targetHost -> AdbClient(targetHost, port, key, allowLegacyAuth = { isLegacyAuthPort(port) }) },
+                        newClient = { targetHost -> AdbClient(targetHost, port, key, allowLegacyAuth = { canUseLegacyAuth(targetHost, port) }) },
                     ) { client, _ ->
                         client.command("usb:")
                     }
