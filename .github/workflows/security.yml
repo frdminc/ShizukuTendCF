@@ -3,28 +3,61 @@ name: Secret Scanning
 on:
   push:
     branches: [ "master", "main" ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
   pull_request:
     branches: [ "master", "main" ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
 
-# TODO: restore the Gitleaks job (gitleaks/gitleaks-action@v2) once the org has a
-# GITLEAKS_LICENSE secret; without it the job fails on every push (removed 2026-10-03).
 # Read-only token by default; a job that needs more asks for it itself.
+# No paths-ignore exclusions: Markdown and docs changes are scanned too.
+# Trusted same-repo runs fail closed on gitleaks/gitleaks-action with GITLEAKS_LICENSE
+# (no silent runtime fallback that could mask real findings or unknown scanner errors).
+# Untrusted fork PRs (where org secrets are withheld) run the pinned SHA256-verified
+# gitleaks CLI over the exact PR_BASE..PR_HEAD range and fail closed if either SHA
+# cannot be resolved.
 permissions:
   contents: read
   pull-requests: read
 
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
 jobs:
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks (licensed org action on trusted same-repo runs)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+      - name: Gitleaks CLI (untrusted fork PRs without org secrets)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PR_BASE" ] || [ -z "$PR_HEAD" ] || ! git cat-file -e "${PR_BASE}^{commit}" 2>/dev/null || ! git cat-file -e "${PR_HEAD}^{commit}" 2>/dev/null; then
+            echo "::error::Cannot resolve pull_request base/head commits for Gitleaks scan (base=${PR_BASE:-empty}, head=${PR_HEAD:-empty}); failing closed instead of substituting a different range." >&2
+            exit 1
+          fi
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" "$url"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="${PR_BASE}..${PR_HEAD}" .
+
   trufflehog:
     name: TruffleHog
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: TruffleHog Secret Scanner
