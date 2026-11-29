@@ -2,6 +2,7 @@ package af.shizuku.manager.harness
 
 import af.shizuku.manager.R
 import af.shizuku.manager.adb.AdbAuthWait
+import af.shizuku.manager.receiver.BootCompleteReceiver
 import af.shizuku.manager.receiver.HeadlessStartStopReceiver
 import android.app.Application
 import androidx.work.ListenableWorker
@@ -49,6 +50,13 @@ class OnePromptScenariosTest {
     fun tearDown() = world.close()
 
     private fun scenario(block: Scenario.() -> Unit) = world.scenario(block)
+
+    @Test
+    fun `boot receiver requires a privileged broadcaster for OEM quick boot actions`() {
+        val receiver = android.content.ComponentName(world.app, BootCompleteReceiver::class.java)
+        val info = world.app.packageManager.getReceiverInfo(receiver, 0)
+        assertEquals("android.permission.REBOOT", info.permission)
+    }
 
     @Test
     fun `boot-cold-start-accepted`() =

@@ -84,6 +84,9 @@ All notable changes to ShizukuPlus are documented here. See [AI_ATTRIBUTIONS.md]
 - **Safer settings backup** — the copy that survives a reinstall is no longer kept in public Downloads, where any app could read or replace it. Scanner API keys and the hidden-apps list aren't stored in it.
 
 ### 🛠 Fixes & Improvements
+- **Wireless ADB comes back after a reboot** — Wi-Fi debugging is turned back on when Wi-Fi reconnects, a leftover TCP port setting no longer makes Shizuku+ think Wi-Fi is required, and starting wirelessly by hand no longer insists on USB debugging being on ([#667](https://github.com/thejaustin/ShizukuPlus/issues/667)).
+- **Auto-disable USB debugging works after a reboot** — the setting is applied again once the phone has started.
+- **TCP mode tells you about the one-time `adb tcpip` step** — when the fallback needs it, the message now says so instead of failing quietly.
 - **Release notes open with a tap** — Longer notes in What's New now show "Read more" / "Show less" and open when you tap them; before, they were cut off with no way in. The red dot on the Settings tab is gone, since the Restart card on Home already says the same thing.
 - **Service Doctor assistance "Custom"** — Choosing it did nothing. It now only appears as the label when you have set the switches below one by one, and the setting follows those switches.
 - **Docked navigation bar** — The bar is now solid with no outline, so content no longer shows through it at the bottom of the screen.
