@@ -1,7 +1,6 @@
-> **This is ShizukuTendCF** — [frdminc/ShizukuTendCF](https://github.com/frdminc/ShizukuTendCF), a fork of
-> [thejaustin/ShizukuPlus](https://github.com/thejaustin/ShizukuPlus) maintained for the
-> [stayturgid](https://github.com/djbclark/stayturgid) Android fleet. It tracks ShizukuPlus and adds
-> unattended-fleet features on top: permission-gated **headless start/stop/status broadcasts**
+> **Historical fleet distribution.** Development and new reports belong upstream in [ShizukuPlus](https://github.com/thejaustin/ShizukuPlus) (manager/server) or [ShizukuPlus-API](https://github.com/thejaustin/ShizukuPlus-API) (client library). This repository preserves downloads for existing TendCF installations and rollback. The [final TendCF migration release](https://github.com/frdminc/ShizukuTendCF/releases/tag/13.7.0.r3480) leads to the [managed Plus Drop-In feed](https://github.com/frdminc/ShizukuPlus/releases).
+>
+> The following notes describe historical fleet builds and their permission-gated **headless start/stop/status broadcasts**
 > (`HEADLESS_START` / `HEADLESS_STOP` / `HEADLESS_STATUS`) with an on-disk diagnostics log of the start path that
 > `HEADLESS_LOG` returns (`--ei lines N`, default 200), readable on a release build, **JSON fleet
 > profiles** (`APPLY_FLEET_PROFILE`) and **auth-token provisioning** (`PROVISION_AUTH`), **indefinite
