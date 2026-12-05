@@ -169,7 +169,7 @@ class SubBinderGateTest {
         return listOf(
             "VirtualMachineManager" to { a -> VirtualMachineManagerImpl(a) },
             "StorageProxy" to { a -> StorageProxyImpl(a, on, on) },
-            "AICorePlus" to { a -> AICorePlusImpl(mockk(relaxed = true), service, a) },
+            "AICorePlus" to { a -> AICorePlusImpl(mockk(relaxed = true), service, a, on) },
             "WindowManagerPlus" to { a -> WindowManagerPlusImpl(a) },
             "ContinuityBridge" to { a -> ContinuityBridgeImpl(a) },
             "OverlayManagerPlus" to { a -> OverlayManagerPlusImpl(a) },
