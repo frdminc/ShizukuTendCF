@@ -1,0 +1,12 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :app-process:dependencies --write-locks
+androidx.annotation:annotation-jvm:1.11.0=releaseCompileClasspath
+androidx.annotation:annotation:1.11.0=releaseCompileClasspath
+commons-cli:commons-cli:1.5.0=releaseCompileClasspath,releaseRuntimeClasspath
+dev.rikka.hidden:stub:4.4.0=releaseCompileClasspath
+org.jetbrains.kotlin:kotlin-stdlib:2.4.21=releaseCompileClasspath,releaseRuntimeClasspath
+org.jetbrains:annotations:13.0=releaseCompileClasspath,releaseRuntimeClasspath
+org.lsposed.hiddenapibypass:hiddenapibypass:6.2=releaseCompileClasspath,releaseRuntimeClasspath
+empty=

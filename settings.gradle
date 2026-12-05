@@ -1,8 +1,17 @@
+// mavenLocal() is opt-in: a poisoned ~/.m2 on a build machine would otherwise win over Maven
+// Central. It is switched on by the same api.useLocal setting that points the build at a local
+// checkout of the API modules (local.properties, or -Papi.useLocal=true), since that workflow is
+// the one that publishes the API to ~/.m2. pluginManagement is evaluated before the rest of this
+// script, so it needs its own copy of the lookup.
 pluginManagement {
+    def localProps = new Properties()
+    def localPropsFile = new File(settingsDir, "local.properties")
+    if (localPropsFile.canRead()) localPropsFile.withInputStream { localProps.load(it) }
+    def apiUseLocal = localProps["api.useLocal"] == "true" || providers.gradleProperty("api.useLocal").getOrNull() == "true"
     repositories {
         google()
         mavenCentral()
-        mavenLocal()
+        if (apiUseLocal) mavenLocal()
         maven {
             url = "https://plugins.gradle.org/m2/"
         }
@@ -23,10 +32,14 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    def localProps = new Properties()
+    def localPropsFile = new File(settingsDir, "local.properties")
+    if (localPropsFile.canRead()) localPropsFile.withInputStream { localProps.load(it) }
+    def apiUseLocal = localProps["api.useLocal"] == "true" || providers.gradleProperty("api.useLocal").getOrNull() == "true"
     repositories {
         google()
         mavenCentral()
-        mavenLocal()
+        if (apiUseLocal) mavenLocal()
         maven {
             url = "https://jitpack.io"
             content {

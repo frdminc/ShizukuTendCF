@@ -75,8 +75,38 @@ def kspSerialService = gradle.sharedServices.registerIfAbsent("kspSerial", KspSe
     maxParallelUsages = 1
 }
 
+// Dependency locking for what ships: the release runtime and compile classpaths of every module
+// in this repository (manager, server, compat, ... and, through project dependencies, everything
+// they pull in from the api submodule). Lockfiles are <module>/gradle.lockfile. The api submodule
+// is another repository, so its modules get no lockfile of their own; their external
+// dependencies are recorded in the lockfile of whichever shipped module consumes them.
+// Debug, test, lint and tooling configurations are deliberately not locked.
+//
+// Update after a dependency change (also after every Dependabot Gradle PR unless Dependabot updated the lockfiles):
+//   bash gradlew resolveAndLockAll --write-locks
+def releaseClasspath = ~/(?i).*release(Runtime|Compile)Classpath/
+def apiDir = file("api").toPath().toAbsolutePath()
+
 subprojects {
     apply plugin: "io.gitlab.arturbosch.detekt"
+
+    if (!project.projectDir.toPath().toAbsolutePath().startsWith(apiDir)) {
+        configurations.matching { it.name ==~ releaseClasspath }.configureEach {
+            resolutionStrategy.activateDependencyLocking()
+        }
+        tasks.register("resolveAndLockAll") {
+            notCompatibleWithConfigurationCache("resolves configurations at execution time")
+            doFirst {
+                if (!gradle.startParameter.writeDependencyLocks) {
+                    throw new GradleException("Run with --write-locks: bash gradlew resolveAndLockAll --write-locks")
+                }
+            }
+            doLast {
+                // Resolving the dependency graph (not artifacts) is enough to record the lock state.
+                configurations.matching { it.name ==~ releaseClasspath && it.canBeResolved }.each { it.incoming.resolutionResult.rootComponent.get() }
+            }
+        }
+    }
 
     plugins.withId("com.google.devtools.ksp") {
         tasks.matching { it.name ==~ /ksp.*Kotlin/ }.configureEach {
