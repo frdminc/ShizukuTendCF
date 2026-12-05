@@ -1,6 +1,6 @@
 # Trusted signer allowlist — permanent Shizuku access for your own apps
 
-Last updated: **2026-10-10**
+Last updated: **2026-12-05**
 
 ## The problem this solves
 
@@ -234,6 +234,19 @@ keystore).
    first time it's installed and asks — no interactive "Allow" dialog, no
    risk of the grant silently disappearing later, and no way to switch it
    off from the manager (see below).
+
+## Client access, not manager powers (2026-12-05)
+
+A listed key makes an app an **always-allowed client** and nothing more. Until 2026-12-05
+`ManagerFlavours.signedLikeManager` also returned true for any package signed by a listed key, so an
+APK signed with the fleet key and installed under the other manager flavour's package name
+(`af.shizuku.plus.api` beside a Drop-In manager, or the reverse) counted as the manager: it could call
+the manager-only transactions (`updateFlagsForUid`, `setPlusSetting`, `exit`,
+`registerAIAutomationBridge`, ...) and was handed the permissions and app ops the server grants the
+manager (`WRITE_SECURE_SETTINGS`, `DUMP`, usage stats). The other flavour now counts as the manager only
+when it is signed by exactly the manager's own signers. Trusted-key apps keep everything described
+above: the automatic grant, ignored revoke and deny, and the locked row. The stayturgid agent
+(`org.stayturgid.agent`) uses only client calls, so it is unaffected.
 
 ## What this does *not* protect against
 

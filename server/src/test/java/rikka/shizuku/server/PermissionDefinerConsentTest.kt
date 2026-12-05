@@ -273,18 +273,19 @@ class PermissionDefinerConsentTest {
     }
 
     @Test
-    fun `the other flavour's package signed like the manager or by an allowlisted key is the manager`() {
+    fun `the other flavour's package is the manager when signed like it, not when signed by an allowlisted key`() {
         mockkStatic(SystemClock::class)
         every { SystemClock.uptimeMillis() } returns 60_000L
         installOtherFlavour(OURS)
         assertTrue(newService(SHELL_UID).checkCallerManagerPermission("exit", OTHER_FLAVOUR_UID, OTHER_FLAVOUR_PID))
 
+        // An allowlisted (fleet) key gives always-allowed client access, never manager calls.
         installOtherFlavour(THEIRS)
         mockkStatic(TrustedSigners::class)
         every { TrustedSigners.isSignedByTrustedKey(any()) } answers {
             firstArg<PackageInfo?>()?.packageName == OTHER_FLAVOUR_PACKAGE
         }
-        assertTrue(newService(SHELL_UID).checkCallerManagerPermission("exit", OTHER_FLAVOUR_UID, OTHER_FLAVOUR_PID))
+        assertFalse(newService(SHELL_UID).checkCallerManagerPermission("exit", OTHER_FLAVOUR_UID, OTHER_FLAVOUR_PID))
     }
 
     @Test

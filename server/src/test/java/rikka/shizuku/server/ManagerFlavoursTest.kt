@@ -1,6 +1,7 @@
 package rikka.shizuku.server
 
 import af.shizuku.common.compat.Android17Compat
+import af.shizuku.common.util.TrustedSigners
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.Signature
@@ -109,6 +110,30 @@ class ManagerFlavoursTest {
         assertEquals("/data/app/update/base.apk", ManagerFlavours.primary()?.sourceDir)
         installed(ServerConstants.PLUS_APPLICATION_ID, "/data/app/replacement/base.apk", 2)
         assertEquals(null, ManagerFlavours.primary())
+    }
+
+    @Test
+    fun `a trusted-key APK under the other flavour's package is not the manager`() {
+        // The fleet key makes an app an always-allowed client, never the manager: an APK signed
+        // with it under the other flavour's package name gets no manager calls or grants.
+        installed(ServerConstants.PLUS_APPLICATION_ID, PLUS_APK)
+        assertTrue(ManagerFlavours.chooseAtStartUp(PLUS_APK))
+        installed(ServerConstants.DROPIN_APPLICATION_ID, DROPIN_APK, 2)
+        mockkStatic(TrustedSigners::class)
+        every { TrustedSigners.isSignedByTrustedKey(any()) } answers {
+            firstArg<PackageInfo?>()?.applicationInfo?.sourceDir == DROPIN_APK
+        }
+        val other = Android17Compat.getPackageInfo(ServerConstants.DROPIN_APPLICATION_ID, 0, 0)
+        assertEquals(false, ManagerFlavours.signedLikeManager(other))
+        assertEquals(-1, ManagerFlavours.resolveSecondary().uid)
+    }
+
+    @Test
+    fun `the other flavour signed with the manager's own key is still the manager`() {
+        installed(ServerConstants.PLUS_APPLICATION_ID, PLUS_APK)
+        assertTrue(ManagerFlavours.chooseAtStartUp(PLUS_APK))
+        installed(ServerConstants.DROPIN_APPLICATION_ID, DROPIN_APK)
+        assertEquals(10_050, ManagerFlavours.resolveSecondary().uid)
     }
 
     private fun installed(packageName: String, apk: String, key: Byte = 1) {
