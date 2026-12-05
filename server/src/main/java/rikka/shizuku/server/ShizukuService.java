@@ -2039,6 +2039,11 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                     if (isFeatureEnabled("root_auto_grant")) {
                         String targetPkg = cmd[2];
                         String perm = cmd[3];
+                        if (ServerConstants.isApiPermission(perm)) {
+                            // The API permission is handed out only through the consent flow.
+                            LOGGER.w("SUBridge: refused auto-grant of the Shizuku API permission to %s", targetPkg);
+                            return newProcessInternal(new String[]{"false"}, env, dir);
+                        }
                         LOGGER.i("SUBridge: auto-granting %s to %s via IPC", perm, targetPkg);
                         int grantUserId = UserHandleCompat.getUserId(callingUid);
                         try {
@@ -3151,7 +3156,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         if (permission == null || permission.isEmpty()) {
             return false;
         }
-        if (isShizukuApiPermission(permission)) {
+        if (ServerConstants.isApiPermission(permission)) {
             LOGGER.w("Runtime permission change refused: %s is a Shizuku API permission (UID=%d)", permission, callingUid);
             return false;
         }
@@ -3162,11 +3167,6 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         return true;
     }
 
-    private static boolean isShizukuApiPermission(String permission) {
-        return ServerConstants.PERMISSION.equals(permission)
-                || ServerConstants.PERMISSION_LEGACY.equals(permission)
-                || ServerConstants.PERMISSION_ORIGINAL.equals(permission);
-    }
 
     @Override
     public boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
