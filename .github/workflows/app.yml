@@ -169,7 +169,6 @@ jobs:
       # runner's disk, readable by every step including third-party actions, so this narrows the
       # exposure (nothing in the checkout, nothing uploaded by a path glob) rather than removing it.
       HAS_KEYSTORE: ${{ secrets.KEYSTORE != '' }}
-      HAS_CROWDIN: ${{ secrets.CROWDIN_TOKEN != '' && secrets.CROWDIN_PROJECT_ID != '' }}
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
       IS_DEBUG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.debug == 'true' }}
@@ -268,31 +267,8 @@ jobs:
           chmod +x pre-push-guard/scripts/pre_push_check.sh
           bash pre-push-guard/scripts/pre_push_check.sh
 
-      - name: Fetch latest approved translations from Crowdin
-        if: ${{ env.HAS_CROWDIN == 'true' }}
-        continue-on-error: true
-        uses: crowdin/github-action@8f01d54f70f1713ee3f09d82c2bbb2daeac28689 # v2
-        with:
-          upload_sources: false
-          download_translations: true
-          create_pull_request: false
-          skip_untranslated_strings: true
-          config: crowdin.yml
-        env:
-          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
-          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_TOKEN }}
-
-      # Translations fetched above go straight into the release, so check them first and fall
-      # back to the committed ones if any would break the build or crash at runtime.
-      - name: Validate translations
-        if: ${{ env.HAS_CROWDIN == 'true' }}
-        run: |
-          if ! { python3 scripts/i18n/check_translations.py && python3 scripts/i18n/check_arrays.py \
-                 && python3 scripts/i18n/check_shrink.py; }; then
-            echo "::warning::Crowdin translations failed validation or dropped strings; building with the committed translations instead"
-            git checkout -- manager/src/main/res core/ui/src/main/res
-            git clean -fdq -- manager/src/main/res core/ui/src/main/res
-          fi
+      # Translations are not fetched at release time: they arrive only through the PR that
+      # crowdin-sync.yml opens, which a person reviews and merges.
 
       - name: Build with Gradle
         id: buildWithGradle
