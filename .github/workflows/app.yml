@@ -163,8 +163,11 @@ jobs:
 
     env:
       ANDROID_HOME: "/usr/local/lib/android/sdk"
-      # Only whether a keystore exists is job-wide; the keystore itself is given to the one step
-      # that writes it, so other steps and third-party actions never see it.
+      # Only whether a keystore exists is job-wide. The keystore and signing.properties are written
+      # to $RUNNER_TEMP (outside the checkout) by one step, found through SIGNING_PROPERTIES, and
+      # deleted by an always() step at the end of the job. Between those two steps they are on the
+      # runner's disk, readable by every step including third-party actions, so this narrows the
+      # exposure (nothing in the checkout, nothing uploaded by a path glob) rather than removing it.
       HAS_KEYSTORE: ${{ secrets.KEYSTORE != '' }}
       HAS_CROWDIN: ${{ secrets.CROWDIN_TOKEN != '' && secrets.CROWDIN_PROJECT_ID != '' }}
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -227,7 +230,7 @@ jobs:
             fi
           fi
 
-      - name: Create signing.properties
+      - name: Create signing.properties (in RUNNER_TEMP)
         if: ${{ env.IS_DEBUG == 'false' && env.HAS_KEYSTORE == 'true' }}
         env:
           KEYSTORE: ${{ secrets.KEYSTORE }}
@@ -241,9 +244,12 @@ jobs:
             printf 'KEYSTORE_PASSWORD=%s\n' "$KS_PASS"
             printf 'KEYSTORE_ALIAS=%s\n' "$KS_ALIAS"
             printf 'KEYSTORE_ALIAS_PASSWORD=%s\n' "$KS_ALIAS_PASS"
-            printf 'KEYSTORE_FILE=%s\n' "$GITHUB_WORKSPACE/key.jks"
-          } > signing.properties
-          printf "%s" "$KEYSTORE" | base64 --decode > key.jks
+            printf 'KEYSTORE_FILE=%s\n' "$RUNNER_TEMP/key.jks"
+          } > "$RUNNER_TEMP/signing.properties"
+          printf "%s" "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/key.jks"
+          chmod 600 "$RUNNER_TEMP/signing.properties" "$RUNNER_TEMP/key.jks"
+          # signing.gradle reads SIGNING_PROPERTIES instead of the checkout's signing.properties.
+          echo "SIGNING_PROPERTIES=$RUNNER_TEMP/signing.properties" >> "$GITHUB_ENV"
 
       # Refuse a gradle-wrapper.jar that doesn't match an official Gradle release.
       - name: Validate Gradle wrapper
@@ -367,16 +373,16 @@ jobs:
               local FILE="$1"
               if ! unzip -l "$FILE" | grep -q "META-INF/.*\.RSA"; then
                 echo "WARNING: APK appears unsigned: $FILE"
-                if [ -f "key.jks" ]; then
+                if [ -f "$RUNNER_TEMP/key.jks" ]; then
                   BUILD_TOOLS_VERSION=$(ls $ANDROID_HOME/build-tools | sort -V | tail -n 1)
                   # Passwords come from step env (below), never pasted into the script text.
-                  $ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner sign --ks key.jks \
+                  $ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner sign --ks "$RUNNER_TEMP/key.jks" \
                     --ks-pass env:SIGN_KS_PASS \
                     --ks-key-alias "$SIGN_KEY_ALIAS" \
                     --key-pass env:SIGN_KEY_PASS \
                     "$FILE"
                 else
-                  echo "::error::Release APK $FILE is unsigned and key.jks is missing"
+                  echo "::error::Release APK $FILE is unsigned and the release keystore is missing"
                   exit 1
                 fi
               fi
@@ -506,6 +512,10 @@ jobs:
           name: version-file
           path: version.txt
 
+      - name: Delete signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.properties" "$RUNNER_TEMP/key.jks"
+
   smoke-test:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: [build]
@@ -533,15 +543,16 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Create signing.properties (debug key)
+      - name: Create signing.properties (debug key, in RUNNER_TEMP)
         run: |
-          cat <<'EOF' > signing.properties
+          cat <<EOF > "$RUNNER_TEMP/signing.properties"
           KEYSTORE_PASSWORD=android
           KEYSTORE_ALIAS=androiddebugkey
           KEYSTORE_ALIAS_PASSWORD=android
-          KEYSTORE_FILE=../debug.jks
+          KEYSTORE_FILE=$RUNNER_TEMP/debug.jks
           EOF
-          keytool -genkeypair -v -keystore debug.jks -storepass android \
+          echo "SIGNING_PROPERTIES=$RUNNER_TEMP/signing.properties" >> "$GITHUB_ENV"
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.jks" -storepass android \
             -alias androiddebugkey -keypass android \
             -keyalg RSA -keysize 2048 -validity 1 \
             -dname "CN=Smoke Test, O=CI, C=US" 2>/dev/null
@@ -571,6 +582,10 @@ jobs:
         with:
           name: smoke-test-results
           path: manager/build/outputs/androidTest-results/
+
+      - name: Delete signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.properties" "$RUNNER_TEMP/debug.jks"
 
   release:
     # smoke-test only runs on workflow_dispatch (the stable path); on pushes it is skipped, which
