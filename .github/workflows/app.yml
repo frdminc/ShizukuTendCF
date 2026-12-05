@@ -619,6 +619,8 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          # The tag is created with gh api below; every later git command is local.
+          persist-credentials: false
 
       - name: Download Version File
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
