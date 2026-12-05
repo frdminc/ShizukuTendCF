@@ -63,7 +63,8 @@ class VettedArchiveTest {
                 b.copyInto(h, at)
             }
             put(name, 0, 100)
-            put("0000644\u0000", 100, 8)
+            // A directory needs its x bit: without it a non-root tar (as on CI) cannot reach the files inside.
+            put(if (type == '5') "0000755\u0000" else "0000644\u0000", 100, 8)
             put("0000000\u0000", 108, 8)
             put("0000000\u0000", 116, 8)
             put(sizeField, 124, 12)
