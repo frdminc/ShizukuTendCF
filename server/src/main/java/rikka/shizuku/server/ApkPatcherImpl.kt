@@ -9,19 +9,30 @@ import af.shizuku.server.IApkPatcher
 import af.shizuku.common.compat.Android17Compat
 import af.shizuku.common.util.UserHandleCompat
 import rikka.shizuku.server.util.InputValidationUtils
+import rikka.shizuku.server.util.PermissionSnapshot
 import rikka.shizuku.server.util.ShellExecutor
+import rikka.shizuku.server.util.VettedArchive
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
+ * @param allowed whether the calling app may use this binder right now (see [RiskyBinderGate]).
  * @param unrestricted the "Unrestricted app data access" developer option. Making an app
  *     debuggable lets the shell read and replace its private data, so starting a temp-debug
  *     session or moving data through one needs it on. Restoring the original APK never does,
  *     so turning the option off can't strand a patched app.
  */
-class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplier) : IApkPatcher.Stub() {
+class ApkPatcherImpl(
+    private val allowed: java.util.function.BooleanSupplier,
+    private val unrestricted: java.util.function.BooleanSupplier,
+) : IApkPatcher.Stub() {
+
+    override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
+        rikka.shizuku.server.util.RiskyBinderGate.enforce(code, allowed, "ApkPatcher")
+        return super.onTransact(code, data, reply, flags)
+    }
 
     companion object {
         private const val TMP_DIR = "/data/local/tmp/splus_td"
@@ -30,6 +41,10 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
 
     // pkg → list of saved original APK paths (base first, then splits)
     private val sessions = ConcurrentHashMap<String, List<String>>()
+
+    // pkg → permissions it held when its session began; used when a failed patch install left
+    // the app uninstalled, so restoreOriginal() has no installed build to read them from.
+    private val grantedBefore = ConcurrentHashMap<String, List<String>>()
 
     // Packages inside prepareTempDebug(): their originals are on disk but not yet in [sessions].
     private val preparing: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -121,21 +136,6 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
         readSide
     } catch (_: Exception) { null }
 
-    private fun pipeFrom(pfd: ParcelFileDescriptor, vararg args: String): Boolean = try {
-        val proc = ProcessBuilder(*args)
-            .redirectOutput(ProcessBuilder.Redirect.to(java.io.File("/dev/null"))).redirectError(ProcessBuilder.Redirect.to(java.io.File("/dev/null"))).start()
-        Thread {
-            try {
-                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { src ->
-                    proc.outputStream.use { dst -> src.copyTo(dst) }
-                }
-            } catch (_: Exception) {
-                proc.outputStream.runCatching { close() }
-            }
-        }.also { it.isDaemon = true }.start()
-        proc.waitFor() == 0
-    } catch (_: Exception) { false }
-
     private fun callingUserId() = UserHandleCompat.getUserId(Binder.getCallingUid())
 
     private fun packageManagerService(): Any? = try {
@@ -215,6 +215,20 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
     }
 
     /**
+     * Puts [packageName] back after uninstallKeepData() and gives it the permissions in [granted]
+     * (a [PermissionSnapshot] taken before the uninstall). The install itself grants nothing:
+     * it used to grant every runtime permission the app requests (`-g`, setGrantAllRequested),
+     * which handed the app camera, location, contacts and the rest without the user ever
+     * being asked. Re-granting the earlier set keeps the app working as it did.
+     */
+    private fun reinstall(packageName: String, apkPaths: List<String>, granted: List<String>, userId: Int): Boolean {
+        if (!installViaSession(apkPaths)) return false
+        val restored = PermissionSnapshot.regrant(packageName, userId, granted)
+        Log.i(TAG, "reinstalled $packageName, re-granted $restored of ${granted.size} permissions it held")
+        return true
+    }
+
+    /**
      * Install a list of APK files atomically via a pm install session.
      * Works for both single APKs and split APK sets.
      * All APKs must be signed with the same certificate.
@@ -222,17 +236,13 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
      * Primary: IPackageInstaller Binder IPC (Samsung SELinux compatible, no exec).
      * Fallback: pm install-create/write/commit exec (blocked on Samsung OneUI 8).
      */
-    private fun installViaSession(apkPaths: List<String>, grantPerms: Boolean = true): Boolean {
+    private fun installViaSession(apkPaths: List<String>): Boolean {
         if (apkPaths.isEmpty()) return false
         // Primary: IPackageInstaller Binder IPC
-        if (installViaSessionIpc(apkPaths, grantPerms)) return true
+        if (installViaSessionIpc(apkPaths)) return true
         Log.w(TAG, "IPC install failed, falling back to exec pm install-create/write/commit")
-        // Fallback: exec-based (blocked on Samsung OneUI 8)
-        val sessionArgs = buildList {
-            add("pm"); add("install-create")
-            if (grantPerms) add("-g")
-        }
-        val sessionOut = ShellExecutor.exec(*sessionArgs.toTypedArray())
+        // Fallback: exec-based (blocked on Samsung OneUI 8). No -g: see reinstall().
+        val sessionOut = ShellExecutor.exec("pm", "install-create")
         val sessionId = Regex("\\[(\\d+)]").find(sessionOut)?.groupValues?.get(1)?.toIntOrNull()
             ?: return false
 
@@ -253,7 +263,7 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
 
     // IPC-based install via IPackageInstaller. Uses a raw Binder to implement
     // the IIntentSender callback without needing a Context or PendingIntent.
-    private fun installViaSessionIpc(apkPaths: List<String>, grantPerms: Boolean): Boolean {
+    private fun installViaSessionIpc(apkPaths: List<String>): Boolean {
         return try {
             val pm = packageManagerService() ?: return false
             val installer = pm.javaClass.methods.firstOrNull { it.name == "getPackageInstaller" }
@@ -262,15 +272,6 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
             // SessionParams: MODE_FULL_INSTALL = 1
             val paramsClass = Class.forName("android.content.pm.PackageInstaller\$SessionParams")
             val params = paramsClass.getConstructor(Int::class.java).newInstance(1)
-            if (grantPerms) {
-                runCatching { paramsClass.getMethod("setGrantAllRequested").invoke(params) }
-                    .onFailure {
-                        runCatching {
-                            paramsClass.getMethod("setGrantedRuntimePermissions", Array<String>::class.java)
-                                .invoke(params, null as Array<String>?)
-                        }
-                    }
-            }
 
             // createSession(params, callerPackageName, [attributionTag,] userId)
             val sessionId = installer.javaClass.methods.filter { it.name == "createSession" }
@@ -458,6 +459,11 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
             return false
         }
 
+        // Taken before the uninstall, which may drop the grants along with the package.
+        val userId = callingUserId()
+        val granted = PermissionSnapshot.capture(packageName, userId)
+        grantedBefore[packageName] = granted
+
         // pm uninstall -k preserves all app data
         if (!uninstallKeepData(packageName)) {
             origPaths.forEach { File(it).delete() }
@@ -465,12 +471,13 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
             return false
         }
 
-        val installed = installViaSession(patchedPaths)
+        val installed = reinstall(packageName, patchedPaths, granted, userId)
         patchedPaths.forEach { File(it).delete() }
 
         if (!installed) {
             // Attempt recovery by reinstalling the originals
-            installViaSession(origPaths)
+            reinstall(packageName, origPaths, granted, userId)
+            grantedBefore.remove(packageName)
             origPaths.forEach { File(it).delete() }
             return false
         }
@@ -492,7 +499,9 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
         if (!dataAccessAllowed()) return false
         if (!InputValidationUtils.isValidPackageName(packageName)) return false
         if (sessionPaths(packageName) == null) return false
-        return pipeFrom(tarStream, "run-as", packageName, "tar", "-xzf", "-", "-C", "/data/data/$packageName")
+        // Staged and checked first: run-as confines tar to the app's uid, but a link in the
+        // archive could still aim a later entry at anything that uid can write.
+        return VettedArchive.extract(tarStream, "/data/data/$packageName", packageName, TAG)
     }
 
     override fun restoreOriginal(packageName: String?): Boolean {
@@ -501,10 +510,15 @@ class ApkPatcherImpl(private val unrestricted: java.util.function.BooleanSupplie
         val origPaths = sessionPaths(packageName) ?: return false
 
         val installed = runCatching { Android17Compat.getApplicationInfo(packageName, 0L, 0) != null }.getOrDefault(true)
-        val ok = (!installed || uninstallKeepData(packageName)) && installViaSession(origPaths)
+        // What the patched build holds now, which includes anything the user changed during the
+        // session. If a failed patch left the app uninstalled, what it held before the session.
+        val userId = callingUserId()
+        val granted = if (installed) PermissionSnapshot.capture(packageName, userId) else grantedBefore[packageName].orEmpty()
+        val ok = (!installed || uninstallKeepData(packageName)) && reinstall(packageName, origPaths, granted, userId)
         // Keep the originals when it didn't work: they may be the only copy of the app left.
         if (ok) {
             sessions.remove(packageName)
+            grantedBefore.remove(packageName)
             origPaths.forEach { File(it).delete() }
         }
         return ok

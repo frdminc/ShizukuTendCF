@@ -19,8 +19,10 @@ import rikka.shizuku.server.util.Logger;
 /**
  * The manager ships as two flavours under two package names, and a user can have both installed.
  * The server runs for one of them ({@link ServerConstants#MANAGER_APPLICATION_ID}); the other
- * flavour counts as the manager only while it is signed like the manager: by the manager's own
- * key, or by a key in {@link TrustedSigners}.
+ * flavour counts as the manager only while it is signed by exactly the manager's own signers. A key
+ * in {@link TrustedSigners} makes an app an always-allowed client, never the manager: anyone who can
+ * sign with that key could otherwise ship the other flavour's package name and get manager-only
+ * calls and the permissions the server grants the manager.
  */
 final class ManagerFlavours {
 
@@ -168,8 +170,9 @@ final class ManagerFlavours {
     }
 
     /**
-     * Whether {@code pi}, read with {@link #signerFlags()}, is signed by a trusted key or by
-     * exactly the manager's signers; null when its signers or the manager's could not be read.
+     * Whether {@code pi}, read with {@link #signerFlags()}, is signed by exactly the manager's
+     * signers; null when its signers or the manager's could not be read. A {@link TrustedSigners}
+     * key does not count: it gives client access only.
      */
     @Nullable
     static Boolean signedLikeManager(@Nullable PackageInfo pi) {
@@ -177,9 +180,6 @@ final class ManagerFlavours {
             return null;
         }
         try {
-            if (TrustedSigners.isSignedByTrustedKey(pi)) {
-                return true;
-            }
             Set<String> theirs = signerDigests(pi);
             if (theirs == null) {
                 return null;

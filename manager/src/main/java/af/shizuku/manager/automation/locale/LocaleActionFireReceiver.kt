@@ -30,7 +30,9 @@ class LocaleActionFireReceiver : BroadcastReceiver() {
 
         when (bundle.getString(BUNDLE_KEY_ACTION)) {
             ACTION_START -> ShizukuReceiverStarter.start(context)
-            ACTION_STOP -> ShizukuReceiverStarter.stop()
+            // Not the user's sticky stop: any app can send this, so it must not hold the server
+            // down until the next boot (see ShizukuReceiverStarter.stop).
+            ACTION_STOP -> ShizukuReceiverStarter.stop(userStop = false)
             else -> Timber.tag("LocaleActionFireReceiver").w("Fired with unknown/missing action")
         }
     }

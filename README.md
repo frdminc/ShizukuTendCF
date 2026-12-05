@@ -11,7 +11,9 @@
 > Download them from this fork's [Releases](https://github.com/frdminc/ShizukuTendCF/releases) page.
 >
 > **Disclosure:** this build ships a built-in trusted-signer allowlist — any app signed with the
-> stayturgid-agent release certificate (SHA-256 `35bbc3d1…ff9b6a`) is **always** allowed Shizuku access.
+> stayturgid-agent release certificate (SHA-256 `35bbc3d1…ff9b6a`) is **always** allowed Shizuku access
+> as an ordinary client. The key gives no manager powers: an APK signed with it under the other manager
+> flavour's package name is not treated as the manager.
 > The manager shows it locked on; revoke and deny are ignored (a deny is honoured only when the server
 > cannot verify the signer at that moment, until its next successful check). To cut such an app off, remove its digest
 > from `TrustedSigners`, rebuild and restart, then revoke it in the manager (an Allow once tapped in the
