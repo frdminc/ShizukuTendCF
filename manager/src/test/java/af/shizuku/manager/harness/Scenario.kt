@@ -2,6 +2,8 @@ package af.shizuku.manager.harness
 
 import af.shizuku.manager.adb.AdbAuthWait
 import af.shizuku.manager.adb.WirelessDebugging
+import af.shizuku.manager.automation.locale.LocaleActionFireReceiver
+import af.shizuku.manager.automation.locale.LocalePluginContract
 import af.shizuku.manager.receiver.BootCompleteReceiver
 import af.shizuku.manager.receiver.HeadlessStartStopReceiver
 import af.shizuku.manager.receiver.NotifAttemptReceiver
@@ -97,6 +99,19 @@ class Scenario(
         receiver.onReceive(app, intent)
         world.settle()
         return Headless(receiver.resultCode, receiver.resultData, receiver.getResultExtras(false))
+    }
+
+    /**
+     * The Tasker/Locale plugin fires [action] (LocalePluginContract.ACTION_START or _STOP). The
+     * receiver is exported with no permission, so this is what any installed app can send.
+     */
+    fun localeFire(action: String) {
+        val bundle = Bundle().apply { putString(LocalePluginContract.BUNDLE_KEY_ACTION, action) }
+        LocaleActionFireReceiver().onReceive(
+            app,
+            Intent("com.twofortyfouram.locale.intent.action.FIRE_SETTING").putExtra(LocalePluginContract.EXTRA_BUNDLE, bundle),
+        )
+        world.settle()
     }
 
     /** A start nobody made by hand: the watchdog's, or the boot retry's. */

@@ -32,7 +32,7 @@ Issue numbers link to https://github.com/thejaustin/ShizukuPlus/issues/N. The ch
 | Service Doctor | Works with known gaps | Finds common causes (wireless debugging, battery optimization, Samsung Auto Blocker, Xiaomi/ColorOS autostart and others) and offers fixes. You choose Off, Quiet, Balanced or Active. | It only suggests for several Samsung settings; some fixes need you to flip a switch yourself. Checks for the Samsung "adb authorization timeout" family are partial. | [#656](https://github.com/thejaustin/ShizukuPlus/issues/656) |
 | Device Owner restart path | In development | The code is there. | **Not yet verified on a device.** | |
 | Quick Settings tile | Stable | Check and toggle the service. | None known. | |
-| Start/stop from automation apps | Works with known gaps | A Tasker/Locale-style plugin (Tasker, MacroDroid) is in the app. It is off by default on new installs, so turn it on in settings; updates keep it on. | Not tested against real automation apps. | |
+| Start/stop from automation apps | Works with known gaps | A Tasker/Locale-style plugin (Tasker, MacroDroid) is in the app. It is off by default on new installs, so turn it on in settings; updates keep it on, and a fleet profile can turn it off (`allow_automation_plugin`). Any installed app can send its broadcast, so a stop from it is not a deliberate stop: the next unlock, Wi-Fi return or boot starts the server again. | Not tested against real automation apps. | |
 | Android TV | Unverified | A TV launcher activity and leanback declaration exist. | I haven't tested on a TV myself. | |
 
 ## Managing apps and permissions

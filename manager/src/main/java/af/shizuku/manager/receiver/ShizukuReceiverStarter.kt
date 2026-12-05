@@ -170,12 +170,19 @@ object ShizukuReceiverStarter {
         }
     }
 
-    /** Symmetric with [start]: stops a running service. Shared by the manual STOP broadcast
-     *  receiver and the Tasker/Locale plugin's fire receiver. */
-    fun stop() {
+    /**
+     * Symmetric with [start]: stops a running service. Shared by the manager's own stop, the
+     * authenticated STOP and headless broadcasts, and the Tasker/Locale plugin's fire receiver.
+     *
+     * [userStop] records the stop as the user's deliberate choice ([UserStopFlag]), which holds
+     * the server down until the next boot or a start by hand. A caller nobody authenticated (the
+     * Locale receiver, which any installed app can fire) passes false: its stop happens, and the
+     * next unlock, Wi-Fi return or boot revives the server as after any other stop.
+     */
+    fun stop(userStop: Boolean = true) {
         if (!ShizukuStateMachine.isRunning()) return
-        // A deliberate stop (manual broadcast or automation): Watchdog and reconnect leave it.
-        UserStopFlag.mark()
+        // A deliberate stop (the manager, an authenticated broadcast): Watchdog and reconnect leave it.
+        if (userStop) UserStopFlag.mark()
         ShizukuStateMachine.set(ShizukuStateMachine.State.STOPPING)
         runCatching { Shizuku.exit() }
             .onFailure { Timber.tag(AppConstants.TAG).w(it, "Shizuku.exit failed") }

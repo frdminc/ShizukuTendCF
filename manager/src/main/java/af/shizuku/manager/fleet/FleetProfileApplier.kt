@@ -25,6 +25,9 @@ object FleetProfileApplier {
             "auto_disable_usb_debugging",
             "legacy_pairing",
             "update_mode",
+            // The Tasker/Locale plugin's start/stop receiver is exported with no permission, and
+            // every upgraded install got it on: the fleet turns it off centrally with false.
+            ShizukuSettings.Keys.KEY_ALLOW_AUTOMATION_PLUGIN,
         )
 
     data class Result(
@@ -202,6 +205,8 @@ object FleetProfileApplier {
                     "start_on_boot" -> ShizukuSettings.setStartOnBoot(context, profile.getBoolean(key))
                     "watchdog" -> ShizukuSettings.setWatchdog(context, profile.getBoolean(key))
                     "update_mode" -> applyUpdateMode(profile.get(key))
+                    // Read with getBoolean, so a string never lands in a boolean preference.
+                    ShizukuSettings.Keys.KEY_ALLOW_AUTOMATION_PLUGIN -> editor.putBoolean(key, profile.getBoolean(key))
                     else -> putValue(editor, key, profile.get(key))
                 }
                 applied++
