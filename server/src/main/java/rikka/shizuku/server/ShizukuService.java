@@ -3087,6 +3087,39 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         return new ParcelableListSlice<>(list);
     }
 
+    /**
+     * Whether a client's grantRuntimePermission / revokeRuntimePermission transaction (10005 / 10006)
+     * may go ahead.
+     *
+     * <p>Neither the transaction nor the caller's own grant says anything about which permission is
+     * meant, so the Shizuku API permission, in any of its three spellings, is refused here: handing
+     * it to another app is a silent grant of Shizuku access with no consent dialog, and taking it
+     * away signs that app out behind the user's back. The manager authorizes apps through its own
+     * call, not through these transactions. The per-app "appops" scope applies too, as it already
+     * does for the permission manager's binder (#645); these two transactions are answered here and
+     * never reach isBinderCallBlocked().
+     */
+    boolean mayChangeRuntimePermission(int callingUid, String permission) {
+        if (permission == null || permission.isEmpty()) {
+            return false;
+        }
+        if (isShizukuApiPermission(permission)) {
+            LOGGER.w("Runtime permission change refused: %s is a Shizuku API permission (UID=%d)", permission, callingUid);
+            return false;
+        }
+        if (isAppScopeDisabled(callingUid, null, "appops")) {
+            LOGGER.w("Runtime permission change blocked by per-app scope 'appops': UID=%d, permission=%s", callingUid, permission);
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean isShizukuApiPermission(String permission) {
+        return ServerConstants.PERMISSION.equals(permission)
+                || ServerConstants.PERMISSION_LEGACY.equals(permission)
+                || ServerConstants.PERMISSION_ORIGINAL.equals(permission);
+    }
+
     @Override
     public boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         if (isFeatureEnabled("binder_logging")) {
@@ -3141,6 +3174,10 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             String permissionName = data.readString();
             int userId = data.readInt();
             reply.writeNoException();
+            if (!mayChangeRuntimePermission(Binder.getCallingUid(), permissionName)) {
+                reply.writeInt(0);
+                return true;
+            }
             try {
                 Android17Compat.grantRuntimePermission(packageName, permissionName, userId);
                 reply.writeInt(1);
@@ -3156,6 +3193,10 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             String permissionName = data.readString();
             int userId = data.readInt();
             reply.writeNoException();
+            if (!mayChangeRuntimePermission(Binder.getCallingUid(), permissionName)) {
+                reply.writeInt(0);
+                return true;
+            }
             try {
                 Android17Compat.revokeRuntimePermission(packageName, permissionName, userId);
                 reply.writeInt(1);
