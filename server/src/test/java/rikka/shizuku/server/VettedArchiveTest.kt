@@ -159,6 +159,28 @@ class VettedArchiveTest {
     }
 
     @Test
+    fun `a file or directory carrying a link target is refused, since toybox would hard-link it`() {
+        // toybox links a regular-file entry with a link target to that target, and ignores its
+        // size, so its data would be parsed as headers.
+        assertNull(read(Tar().entry("x", '0', link = "/data/data/victim/databases/a.db").end()))
+        assertNull(read(Tar().entry("d", '5', link = "/outside").end()))
+        // A GNU long link name applies to whatever entry follows.
+        assertNull(read(Tar().entry("././@LongLink", 'K', "/outside\u0000".toByteArray()).file("x").end()))
+        assertNull(read(Tar().entry("././@LongLink", 'K', "/outside\u0000".toByteArray()).end()))
+        // Before a symlink it is just that link's target.
+        assertEquals(
+            listOf("lib"),
+            read(Tar().entry("././@LongLink", 'K', "/data/app/x/lib\u0000".toByteArray()).symlink("lib", "ignored").end())?.map { it.name },
+        )
+    }
+
+    @Test
+    fun `a NUL inside pax records cannot hide a path record`() {
+        val records = "8 a=\u0000\u0000\u0000\n20 path=link/evil0\n".toByteArray(Charsets.ISO_8859_1)
+        assertNull(read(Tar().entry("pax", 'x', records).file("x").end()))
+    }
+
+    @Test
     fun `an archive that unpacks past the cap is refused`() {
         val tar = Tar().file("a", "x".repeat(600)).file("b", "x".repeat(600)).end()
         assertNotNull(read(tar, maxExpanded = 1200))

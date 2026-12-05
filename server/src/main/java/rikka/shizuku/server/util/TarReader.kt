@@ -36,6 +36,7 @@ object TarReader {
         val block = ByteArray(BLOCK)
         val entries = ArrayList<Entry>()
         var longName: String? = null
+        var longLink = false
         var expanded = 0L
         var ended = false
         var emptyBlocks = 0
@@ -63,9 +64,13 @@ object TarReader {
                     longName = readText(input, size, MAX_NAME_BYTES) ?: return null
                     continue
                 }
-                // The long name of a link's target; the target itself is not judged.
+                // The long name of a link's target; the target itself is not judged. toybox applies
+                // it to the next entry whatever that entry's type, and a regular file with a link
+                // target becomes a hard link, so it may only precede a symlink (checked below).
                 'K' -> {
+                    if (longLink) return null
                     readText(input, size, MAX_NAME_BYTES) ?: return null
+                    longLink = true
                     continue
                 }
                 'x' -> {
@@ -83,6 +88,12 @@ object TarReader {
                         else -> Type.OTHER
                     }
                     if (type != Type.FILE && size != 0L) return null
+                    // toybox makes any entry with a link target a link: a '0' entry with one is a
+                    // hard link to that target (and its size is then ignored, so its data would
+                    // be read as headers). Only a symlink or hard link may carry a target.
+                    val hasLinkTarget = longLink || block[157] != 0.toByte()
+                    if (hasLinkTarget && type != Type.SYMLINK && type != Type.HARD_LINK) return null
+                    longLink = false
                     val name = text(block, 0, 100)
                     val prefix = text(block, 345, 155)
                     val names = when {
@@ -105,8 +116,8 @@ object TarReader {
                 }
             }
         }
-        // A long name with no entry after it.
-        return if (longName == null) entries else null
+        // A long name or link target with no entry after it.
+        return if (longName == null && !longLink) entries else null
     }
 
     /** Bytes read: 512, 0 at a clean end of stream, anything else for a torn block. */
@@ -125,6 +136,9 @@ object TarReader {
         if (size <= 0 || size > max) return null
         val padded = ByteArray(((size + BLOCK - 1) / BLOCK * BLOCK).toInt())
         if (readBlock(input, padded) != padded.size) return null
+        // A NUL inside would end the text here but not for tar, which walks pax records by their
+        // length prefix and reads a long name in full, so the two would disagree.
+        for (i in 0 until size.toInt() - 1) if (padded[i] == 0.toByte()) return null
         return text(padded, 0, size.toInt())
     }
 
