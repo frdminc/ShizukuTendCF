@@ -58,6 +58,25 @@ class UpdateManager(
         private const val KEY_PENDING_PATH = "path"
         private const val KEY_PENDING_SHA256 = "sha256"
 
+        /**
+         * The shell command, run through Shizuku as the shell uid, that installs an APK of [size]
+         * bytes read from its stdin. `pm install -S` takes the APK on stdin since Android 5 (Pm's
+         * own session writer before Android 8, `cmd package install` after), so minSdk 24 is
+         * covered. No file is staged, so there is nothing at a shared path to plant or swap.
+         */
+        internal fun stdinInstallCommand(size: Long): String = "pm install -r -S $size 2>&1; echo EXIT:\$?"
+
+        /**
+         * The root command that installs the verified APK at [path] (app-private storage) by
+         * piping it into pm. pm's exit status is the pipeline's, so a short read fails the install.
+         */
+        internal fun rootInstallCommand(
+            path: String,
+            size: Long,
+        ): String = "cat ${shellQuote(path)} | pm install -r -S $size"
+
+        private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
         fun sha256(file: File): String? =
             try {
                 val md = java.security.MessageDigest.getInstance("SHA-256")
@@ -596,17 +615,15 @@ class UpdateManager(
 
     /**
      * The verified copy is in app-private storage, which system_server (the process that opens a
-     * path given to pm) cannot read. Copy it as root to /data/local/tmp first. The source path is
-     * cacheDir plus a generated name, so nothing from the release is interpolated into the command.
+     * path given to pm) cannot read, so root reads it and pipes it into pm on stdin. It is never
+     * staged in /data/local/tmp: that directory is shell-writable and not sticky, so any app with
+     * Shizuku access (shell uid) could plant a symlink there for root's cp and chmod to follow, or
+     * swap the file before pm reads it. The source path is cacheDir plus a generated name, quoted,
+     * so nothing from the release is interpolated into the command.
      * No downgrade flag, and deliberately no uninstall-and-reinstall fallback.
      */
     private fun installViaRoot(file: File): Boolean {
-        val tmp = "/data/local/tmp/update.apk"
-        val result =
-            Shell
-                .cmd("cp '${file.absolutePath}' $tmp && chmod 644 $tmp && pm install -r $tmp")
-                .exec()
-                .also { Shell.cmd("rm -f $tmp").exec() }
+        val result = Shell.cmd(rootInstallCommand(file.absolutePath, file.length())).exec()
         return if (result.isSuccess) {
             Timber.tag(TAG).i("Silent install via root succeeded")
             true
@@ -850,13 +867,13 @@ class UpdateManager(
         notificationManager.notify(NOTIFICATION_ID + 2, notification)
     }
 
-    // Returns null on success, else the "Failure ..." line pm printed.
+    // Returns null on success, else the "Failure ..." line pm printed. pm reads the APK from this
+    // process's stdin (see stdinInstallCommand), never from a file in /data/local/tmp.
     private fun installViaShizukuStdin(file: File): String? {
         return try {
+            // pm is told the size of exactly the bytes streamed.
             val apkBytes = file.readBytes()
-            val script =
-                "cat > /data/local/tmp/update.apk && chmod 644 /data/local/tmp/update.apk" +
-                    " && pm install -r /data/local/tmp/update.apk 2>&1; echo EXIT:\$?; rm -f /data/local/tmp/update.apk"
+            val script = stdinInstallCommand(apkBytes.size.toLong())
             val process =
                 Shizuku.newProcess(arrayOf("sh", "-c", script), null, null)
                     ?: run {
