@@ -191,6 +191,11 @@ class AICorePlusImpl(
 
     override fun getWindowHierarchy(): String? {
         if (!service.isPlusFeatureEnabled("ai_core_master") || !service.isPlusFeatureEnabled("native_window_crawler")) return ""
+        // The hierarchy carries the on-screen text, the same data as a screenshot.
+        if (!personalData.asBoolean) {
+            Log.w(TAG, "The window hierarchy needs the personal data developer option.")
+            return ""
+        }
         return try {
             automationBridge?.windowHierarchy ?: ""
         } catch (_: Exception) {

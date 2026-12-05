@@ -160,4 +160,16 @@ class AICorePlusImplTest {
         impl.getSystemContext()
         assertEquals(0, asked)
     }
+
+    @Test
+    fun `the window hierarchy needs the personal data option`() {
+        val bridge = mockk<IAIAutomationBridge>()
+        every { bridge.windowHierarchy } returns "<hierarchy text='secret'/>"
+        val impl = impl()
+        impl.setAutomationBridge(bridge)
+        assertEquals("<hierarchy text='secret'/>", impl.windowHierarchy)
+
+        personalDataAllowed = false
+        assertEquals("", impl.windowHierarchy)
+    }
 }
