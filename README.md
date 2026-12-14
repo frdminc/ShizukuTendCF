@@ -1,4 +1,8 @@
-> **Historical fleet distribution.** Development and new reports belong upstream in [ShizukuPlus](https://github.com/thejaustin/ShizukuPlus) (manager/server) or [ShizukuPlus-API](https://github.com/thejaustin/ShizukuPlus-API) (client library). This repository preserves downloads for existing TendCF installations and rollback. The [final TendCF migration release](https://github.com/frdminc/ShizukuTendCF/releases/tag/13.7.0.r3480) leads to the [managed Plus Drop-In feed](https://github.com/frdminc/ShizukuPlus/releases).
+> **ShizukuTendCF fleet development has moved to [frdminc/ShizukuPlus](https://github.com/frdminc/ShizukuPlus).** Use its [fleet branch and migration guide](https://github.com/frdminc/ShizukuPlus/blob/fleet/docs/migrate-from-tendcf.md) for managed builds and its [release feed](https://github.com/frdminc/ShizukuPlus/releases) for signed Drop-In downloads. This repository preserves TendCF history and downloads for existing installations and rollback.
+>
+> Before updating an existing installation, verify the package, APK signer and version code against the migration guide. Devices already running [TendCF r3670](https://github.com/frdminc/ShizukuTendCF/releases/tag/13.7.0.r3670) need a compatible release newer than [the managed Plus r3480 release](https://github.com/frdminc/ShizukuPlus/releases/tag/13.7.0.r3480).
+>
+> General development and product reports belong upstream in [ShizukuPlus](https://github.com/thejaustin/ShizukuPlus) (manager/server) or [ShizukuPlus-API](https://github.com/thejaustin/ShizukuPlus-API) (client library).
 >
 > The following notes describe historical fleet builds and their permission-gated **headless start/stop/status broadcasts**
 > (`HEADLESS_START` / `HEADLESS_STOP` / `HEADLESS_STATUS`) with an on-disk diagnostics log of the start path that
